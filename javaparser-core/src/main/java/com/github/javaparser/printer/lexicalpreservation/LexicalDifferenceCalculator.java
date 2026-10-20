@@ -69,6 +69,28 @@ class LexicalDifferenceCalculator {
             elements.removeIf(el -> el instanceof CsmIndent || el instanceof CsmUnindent);
         }
 
+        /**
+         * Returns a copy of this model in which the elements of every {@link CsmMix} are expanded in place.
+         * <p>
+         * A mix only matters when two models are compared, to detect reshuffled annotations and modifiers
+         * (see {@link DifferenceElementCalculator}). Printing a new node does not need it.
+         */
+        CalculatedSyntaxModel flatten() {
+            List<CsmElement> flattened = new ArrayList<>(elements.size());
+            flattenInto(elements, flattened);
+            return new CalculatedSyntaxModel(flattened);
+        }
+
+        private static void flattenInto(List<CsmElement> source, List<CsmElement> target) {
+            for (CsmElement element : source) {
+                if (element instanceof CsmMix) {
+                    flattenInto(((CsmMix) element).getElements(), target);
+                } else {
+                    target.add(element);
+                }
+            }
+        }
+
         public int hashCode() {
             return elements.hashCode();
         }
