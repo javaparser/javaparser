@@ -30,6 +30,7 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclar
 import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
+import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -59,7 +60,7 @@ public class MethodDeclarationCommonLogic {
         // We now look at the type parameter for the method which we can derive from the parameter types
         // and then we replace them in the return type
         // Map<TypeParameterDeclaration, Type> determinedTypeParameters = new HashMap<>();
-        InferenceContext inferenceContext = new InferenceContext(typeSolver);
+        InferenceContext inferenceContext = new InferenceContext(typeSolver, LeastUpperBoundLogic.of(typeSolver)::lub);
         for (int i = 0; i < methodDeclaration.getNumberOfParams(); i++) {
             ResolvedParameterDeclaration formalParamDecl = methodDeclaration.getParam(i);
             ResolvedType formalParamType = formalParamDecl.getType();
@@ -71,8 +72,13 @@ public class MethodDeclarationCommonLogic {
 
             ResolvedType actualParamType = parameterTypes.get(i);
 
-            if (formalParamDecl.isVariadic() && !actualParamType.isArray()) {
-                formalParamType = formalParamType.asArrayType().getComponentType();
+            if (formalParamDecl.isVariadic()
+                    && (!actualParamType.isArray() || parameterTypes.size() > methodDeclaration.getNumberOfParams())) {
+                ResolvedType componentType = formalParamType.asArrayType().getComponentType();
+                for (int j = i; j < parameterTypes.size(); j++) {
+                    inferenceContext.addPair(componentType, parameterTypes.get(j));
+                }
+                break;
             }
 
             inferenceContext.addPair(formalParamType, actualParamType);
