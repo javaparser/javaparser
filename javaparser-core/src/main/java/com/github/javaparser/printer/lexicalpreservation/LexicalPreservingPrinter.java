@@ -791,11 +791,11 @@ public class LexicalPreservingPrinter {
                 calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
             }
         });
-        for (CsmElement element : calculatedSyntaxModel.elements) {
+        List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
+        for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {
+            CsmElement element = elements.get(elementIndex);
             if (element instanceof CsmIndent) {
-                int indexCurrentElement = calculatedSyntaxModel.elements.indexOf(element);
-                if (calculatedSyntaxModel.elements.size() > indexCurrentElement
-                        && !(calculatedSyntaxModel.elements.get(indexCurrentElement + 1) instanceof CsmUnindent)) {
+                if (elements.size() > elementIndex + 1 && !(elements.get(elementIndex + 1) instanceof CsmUnindent)) {
                     indentationContext.increase();
                 }
             } else if (element instanceof CsmUnindent) {
@@ -813,9 +813,6 @@ public class LexicalPreservingPrinter {
                 if (csmToken.isNewLine()) {
                     pendingIndentation = true;
                 }
-            } else if (element instanceof CsmMix) {
-                CsmMix csmMix = (CsmMix) element;
-                csmMix.getElements().forEach(e -> interpret(node, e, nodeText));
             } else {
                 // Indentation should probably be dealt with before because an indentation has effects also on the
                 // following lines
