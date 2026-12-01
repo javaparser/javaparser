@@ -26,6 +26,7 @@ import static com.github.javaparser.ParserConfiguration.LanguageLevel.JAVA_9;
 import static com.github.javaparser.Providers.provider;
 import static com.github.javaparser.utils.TestUtils.assertEqualsStringIgnoringEol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.javaparser.*;
@@ -33,6 +34,7 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
+import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.Statement;
@@ -45,6 +47,7 @@ import com.github.javaparser.printer.configuration.Indentation.IndentType;
 import com.github.javaparser.printer.configuration.PrinterConfiguration;
 import com.github.javaparser.printer.configuration.imports.EclipseImportOrderingStrategy;
 import com.github.javaparser.printer.configuration.imports.IntelliJImportOrderingStrategy;
+import java.time.Duration;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -755,5 +758,30 @@ class DefaultPrettyPrinterTest {
         String actualCode = printer.print(cu);
 
         assertEqualsStringIgnoringEol(expectedCode, actualCode);
+    }
+
+    @Test
+    void longWhitespaceRunsInCommentsPrintInLinearTime() {
+        String spaces = new String(new char[200_000]).replace('\0', ' ');
+        CompilationUnit cu = StaticJavaParser.parse("class A {\n" + "    //" + spaces + "x" + spaces + "\n"
+                + "    /** y" + spaces + "\n */\n" + "    void f() {}\n" + "}\n");
+        Printer printer = getDefaultPrinter(printerConfiguration);
+
+        String printed = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> printer.print(cu));
+
+        assertTrue(printed.contains("//" + spaces + "x" + System.lineSeparator()));
+        assertTrue(printed.contains(" * y" + System.lineSeparator()));
+    }
+
+    @Test
+    void trailingSpacesBeforeALineSeparatorInALineCommentAreTrimmed() {
+        // Only a newline or carriage return ends a line comment, so U+2028 stays in its content.
+        CompilationUnit cu = StaticJavaParser.parse("class A {\n    // x  \u2028\n    void f() {}\n}\n");
+        Comment comment = cu.getAllContainedComments().get(0);
+
+        assertEquals(
+                "// x" + System.lineSeparator(),
+                getDefaultPrinter(printerConfiguration).print(comment));
+        assertEquals("// x" + System.lineSeparator(), new PrettyPrinter().print(comment));
     }
 }
