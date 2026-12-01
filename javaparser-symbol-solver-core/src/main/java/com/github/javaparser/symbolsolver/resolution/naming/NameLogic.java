@@ -899,9 +899,10 @@ public class NameLogic {
             return true;
         }
 
-        // 15. The type that follows the instanceof relational operator (§15.20.2)
+        // 15. The type that follows the instanceof relational operator (§15.20.2) or pattern (§14.30)
 
-        if (whenParentIs(InstanceOfExpr.class, name, (p, c) -> p.getType() == c)) {
+        if (whenParentIs(InstanceOfExpr.class, name, (p, c) -> p.getType() == c)
+                || whenParentIs(PatternExpr.class, name, (p, c) -> p.getType() == c)) {
             return true;
         }
 

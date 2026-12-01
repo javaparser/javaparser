@@ -3490,7 +3490,7 @@ TypePatternExpr TypePatternExpression():
     modifier = Modifiers()
     type = Type(modifier.annotations)
     name = SimpleName()
-    { return new TypePatternExpr(range(type, token()), modifier.modifiers, type, name); }
+    { return new TypePatternExpr(range(orIfInvalid(modifier.begin, type), token()), modifier.modifiers, type, name); }
 }
 
 /**
@@ -3513,7 +3513,7 @@ RecordPatternExpr RecordPatternExpression():
 	modifier = Modifiers()
 	type = ReferenceType(modifier.annotations)
 	patternList = PatternList()
-	{ return new RecordPatternExpr(range(type, token()), modifier.modifiers, type, patternList); }
+	{ return new RecordPatternExpr(range(orIfInvalid(modifier.begin, type), token()), modifier.modifiers, type, patternList); }
 }
 
 /**
@@ -3531,7 +3531,7 @@ ModifierHolder modifier;
 {
     modifier = Modifiers()
     "_"
-    { return new MatchAllPatternExpr(range(token(), token()), modifier.modifiers); }
+    { return new MatchAllPatternExpr(range(orIfInvalid(modifier.begin, token()), token()), modifier.modifiers); }
 }
 
 /**
@@ -3590,7 +3590,8 @@ Expression InstanceOfExpression():
             // From the JLS https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-Pattern, the type of
             // a top-level pattern must be a reference type. This means that converting the pattern type to a
             // reference type here is always safe if the code being parsed compiles.
-            { ret = new InstanceOfExpr(range(ret, token()), ret, pattern.getType().asReferenceType(), pattern); }
+            // Clone the pattern's type so the pattern retains ownership of its own type child node.
+            { ret = new InstanceOfExpr(range(ret, token()), ret, pattern.getType().asReferenceType().clone(), pattern); }
          |
             type = AnnotatedReferenceType()
             { ret = new InstanceOfExpr(range(ret, token()), ret, type, null); }

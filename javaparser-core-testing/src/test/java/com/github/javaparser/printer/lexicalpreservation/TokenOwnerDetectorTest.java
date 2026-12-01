@@ -227,6 +227,17 @@ class TokenOwnerDetectorTest {
         assertTrue(owner instanceof RecordPatternExpr);
     }
 
+    @Test
+    void typeInTypePatternExpression() {
+        parser.getParserConfiguration().setLanguageLevel(LanguageLevel.JAVA_21);
+        CompilationUnit cu = parser.parse("class X { void m(Object a) { if (a instanceof String s) {} } }");
+        TypePatternExpr pattern = cu.findFirst(TypePatternExpr.class).get();
+
+        Node owner = TokenOwnerDetector.findTokenOwner(pattern.getType());
+
+        assertTrue(owner instanceof TypePatternExpr);
+    }
+
     // =========================================================================
     // TypeOwnerStrategy Tests - Issue #3365 (nested generics)
     // =========================================================================
