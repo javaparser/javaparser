@@ -34,6 +34,7 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
+import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.Statement;
@@ -770,5 +771,17 @@ class DefaultPrettyPrinterTest {
 
         assertTrue(printed.contains("//" + spaces + "x" + System.lineSeparator()));
         assertTrue(printed.contains(" * y" + System.lineSeparator()));
+    }
+
+    @Test
+    void trailingSpacesBeforeALineSeparatorInALineCommentAreTrimmed() {
+        // Only a newline or carriage return ends a line comment, so U+2028 stays in its content.
+        CompilationUnit cu = StaticJavaParser.parse("class A {\n    // x  \u2028\n    void f() {}\n}\n");
+        Comment comment = cu.getAllContainedComments().get(0);
+
+        assertEquals(
+                "// x" + System.lineSeparator(),
+                getDefaultPrinter(printerConfiguration).print(comment));
+        assertEquals("// x" + System.lineSeparator(), new PrettyPrinter().print(comment));
     }
 }
