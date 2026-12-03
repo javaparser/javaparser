@@ -186,7 +186,13 @@ class JavadocTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Plain {x} text", "Before {@code x", "Before {@code {x}"})
+    @ValueSource(
+            strings = {
+                "Plain {x} text",
+                "Before {@code x",
+                "Before {@code {x}",
+                "Use {@code if (x) {} then {@link Foo}."
+            })
     void incompleteInlineTagsRemainText(String text) {
         JavadocDescription description = JavadocDescription.parseText(text);
 
