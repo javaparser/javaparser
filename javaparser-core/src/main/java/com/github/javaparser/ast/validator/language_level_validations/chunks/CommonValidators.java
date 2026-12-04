@@ -70,6 +70,14 @@ public class CommonValidators extends Validators {
                     }
                     reporter.report(n.getTarget(), "Illegal left hand side of an assignment.");
                 }),
+                new SingleNodeTypeValidator<>(LiteralStringValueExpr.class, (n, reporter) -> {
+                    // https://docs.oracle.com/javase/specs/jls/se21/html/jls-3.html#jls-3.10.1
+                    // An integer literal starting with 0 is octal, so it can only contain the digits 0-7
+                    if ((n instanceof IntegerLiteralExpr || n instanceof LongLiteralExpr)
+                            && hasIllegalOctalDigit(n.getValue())) {
+                        reporter.report(n, "Illegal digit in an octal literal.");
+                    }
+                }),
                 new TreeVisitorValidator((node, problemReporter) -> {
                     NodeMetaModel mm = node.getMetaModel();
                     for (PropertyMetaModel ppm : mm.getAllPropertyMetaModels()) {
@@ -85,5 +93,21 @@ public class CommonValidators extends Validators {
                         }
                     }
                 }));
+    }
+
+    /**
+     * @return whether this integer or long literal starts with 0, is not hexadecimal or binary,
+     *     and contains an 8 or a 9.
+     */
+    private static boolean hasIllegalOctalDigit(String literal) {
+        String digits = literal.replace("_", "");
+        if (digits.length() < 2 || digits.charAt(0) != '0') {
+            return false;
+        }
+        char second = digits.charAt(1);
+        if (second == 'x' || second == 'X' || second == 'b' || second == 'B') {
+            return false;
+        }
+        return digits.indexOf('8') >= 0 || digits.indexOf('9') >= 0;
     }
 }

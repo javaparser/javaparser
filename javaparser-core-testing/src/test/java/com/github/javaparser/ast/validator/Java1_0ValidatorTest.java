@@ -81,6 +81,26 @@ class Java1_0ValidatorTest {
     }
 
     @Test
+    void octalLiteralWithIllegalDigit() {
+        ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("08"));
+        assertProblems(result, "(line 1,col 1) Illegal digit in an octal literal.");
+    }
+
+    @Test
+    void longOctalLiteralWithIllegalDigit() {
+        ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("0129L"));
+        assertProblems(result, "(line 1,col 1) Illegal digit in an octal literal.");
+    }
+
+    @Test
+    void validLiteralsStartingWithZero() {
+        for (String literal :
+                new String[] {"0", "00", "017", "0L", "0777L", "0x8F", "0X9L", "09.5", "08e1", "09f", "09D"}) {
+            assertNoProblems(javaParser.parse(EXPRESSION, provider(literal)));
+        }
+    }
+
+    @Test
     void leftHandAssignmentCannotBeEmptyBraces() {
         ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("()=3"));
         assertProblems(
