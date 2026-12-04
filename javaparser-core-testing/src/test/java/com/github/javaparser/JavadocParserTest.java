@@ -202,23 +202,28 @@ class JavadocParserTest {
     }
 
     @Test
-    void longWhitespaceRunsParseInLinearTime() {
+    void blankLinesAfterABlockTagParseInLinearTime() {
         String eol = LineSeparator.SYSTEM.asRawString();
         StringBuilder blankLines = new StringBuilder(" * @param a first");
         for (int i = 0; i < 100_000; i++) {
             blankLines.append(eol);
         }
         blankLines.append(" x");
+        Javadoc javadoc =
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> JavadocParser.parse(blankLines.toString()));
+        assertEquals(1, javadoc.getBlockTags().size());
+    }
+
+    @Test
+    void trailingWhitespaceInTheDescriptionIsTrimmedInLinearTime() {
+        String eol = LineSeparator.SYSTEM.asRawString();
         StringBuilder trailingSpaces = new StringBuilder(" description");
-        for (int i = 0; i < 200_000; i++) {
+        for (int i = 0; i < 1_000_000; i++) {
             trailingSpaces.append(' ');
         }
         trailingSpaces.append(eol).append(" * @return x");
-        Javadoc tags =
-                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> JavadocParser.parse(blankLines.toString()));
-        Javadoc description =
+        Javadoc javadoc =
                 assertTimeoutPreemptively(Duration.ofSeconds(10), () -> JavadocParser.parse(trailingSpaces.toString()));
-        assertEquals(1, tags.getBlockTags().size());
-        assertEquals("description", description.getDescription().toText());
+        assertEquals("description", javadoc.getDescription().toText());
     }
 }
