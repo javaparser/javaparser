@@ -49,4 +49,40 @@ class StringLiteralExprTest {
         StringLiteralExpr s = parser.parseExpression("\"a\\\\sb\"");
         assertEquals("a\\sb", s.asString());
     }
+
+    /**
+     * Regression test for <a href="https://github.com/javaparser/javaparser/issues/5194">issue #5194</a>.
+     * <p>
+     * JLS 3.3 translates Unicode escapes before escape sequences are looked at, so a backslash written as
+     * <code>&#92;u005c</code> starts an escape sequence just like a plain backslash does.
+     */
+    @Test
+    void unicodeEscapedBackslashStartsAnEscapeSequence() {
+        assertEquals(
+                "\n",
+                parser.parseExpression("\"\\u005cn\"").asStringLiteralExpr().asString());
+        assertEquals(
+                " ",
+                parser.parseExpression("\"\\u005cs\"").asStringLiteralExpr().asString());
+        assertEquals(
+                "\\",
+                parser.parseExpression("\"\\u005c\\u005c\"")
+                        .asStringLiteralExpr()
+                        .asString());
+        assertEquals(
+                "A",
+                parser.parseExpression("\"\\u005c101\"").asStringLiteralExpr().asString());
+    }
+
+    /**
+     * Regression test for <a href="https://github.com/javaparser/javaparser/issues/5194">issue #5194</a>.
+     * <p>
+     * The second backslash of <code>&#92;&#92;u0041</code> is preceded by an eligible backslash, so under JLS 3.3
+     * it cannot start a Unicode escape.
+     */
+    @Test
+    void escapedBackslashBeforeUIsNotAUnicodeEscape() {
+        StringLiteralExpr s = parser.parseExpression("\"\\\\u0041\"");
+        assertEquals("\\u0041", s.asString());
+    }
 }
