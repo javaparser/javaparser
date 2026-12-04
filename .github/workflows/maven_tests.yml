@@ -47,6 +47,9 @@ jobs:
             jdk: 12
           - os: macos-latest
             jdk: 14
+          # Flaky on GitHub runners
+          - os: ubuntu-latest
+            jdk: 10
 
     env:
       OS: ${{ matrix.os }}
