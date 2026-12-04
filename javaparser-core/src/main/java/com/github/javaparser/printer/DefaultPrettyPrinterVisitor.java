@@ -61,6 +61,12 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      */
     protected final SourcePrinter printer;
 
+    /**
+     * Per parent node, the comments to print before each of its children, as filled in by
+     * {@link #printOrphanCommentsBeforeThisChildNode(Node)}.
+     */
+    private final Map<Node, Map<Node, List<Node>>> commentsBeforeChild = new IdentityHashMap<>();
+
     public DefaultPrettyPrinterVisitor(PrinterConfiguration configuration) {
         this(configuration, new SourcePrinter(configuration));
     }
@@ -2032,31 +2038,37 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (node instanceof Comment) return;
         Node parent = node.getParentNode().orElse(null);
         if (parent == null) return;
-        List<Node> everything = new ArrayList<>(parent.getChildNodes());
-        sortByBeginPosition(everything);
-        int positionOfTheChild = -1;
-        for (int i = 0; i < everything.size(); ++i) {
-            // indexOf is by equality, so this is used to index by identity
-            if (everything.get(i) == node) {
-                positionOfTheChild = i;
-                break;
+        Map<Node, List<Node>> comments =
+                commentsBeforeChild.computeIfAbsent(parent, DefaultPrettyPrinterVisitor::collectCommentsBeforeChild);
+        for (Node comment : comments.getOrDefault(node, Collections.emptyList())) {
+            comment.accept(this, null);
+        }
+    }
+
+    /**
+     * The comments among the children of {@code parent} that come right before each of its other children, in source
+     * order: a comment belongs to the first child following it that is not itself a comment, and comments after the
+     * last such child are left to {@link #printOrphanCommentsEnding(Node)}. Collecting them once per parent keeps
+     * printing a node with many children from sorting that whole list of children again for every child.
+     */
+    private static Map<Node, List<Node>> collectCommentsBeforeChild(Node parent) {
+        List<Node> children = new ArrayList<>(parent.getChildNodes());
+        if (children.stream().noneMatch(child -> child instanceof Comment)) {
+            return Collections.emptyMap();
+        }
+        sortByBeginPosition(children);
+        // Indexed by identity: equal nodes are not interchangeable here.
+        Map<Node, List<Node>> comments = new IdentityHashMap<>();
+        List<Node> commentsSoFar = new ArrayList<>();
+        for (Node child : children) {
+            if (child instanceof Comment) {
+                commentsSoFar.add(child);
+            } else if (!commentsSoFar.isEmpty()) {
+                comments.put(child, commentsSoFar);
+                commentsSoFar = new ArrayList<>();
             }
         }
-        if (positionOfTheChild == -1) {
-            throw new AssertionError("I am not a child of my parent.");
-        }
-        int positionOfPreviousChild = -1;
-        for (int i = positionOfTheChild - 1; i >= 0 && positionOfPreviousChild == -1; i--) {
-            if (!(everything.get(i) instanceof Comment)) positionOfPreviousChild = i;
-        }
-        for (int i = positionOfPreviousChild + 1; i < positionOfTheChild; i++) {
-            Node nodeToPrint = everything.get(i);
-            if (!(nodeToPrint instanceof Comment))
-                throw new RuntimeException(
-                        "Expected comment, instead " + nodeToPrint.getClass() + ". Position of previous child: "
-                                + positionOfPreviousChild + ", position of child " + positionOfTheChild);
-            nodeToPrint.accept(this, null);
-        }
+        return comments;
     }
 
     /**
