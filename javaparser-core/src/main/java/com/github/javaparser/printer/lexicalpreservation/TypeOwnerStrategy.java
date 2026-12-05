@@ -267,6 +267,13 @@ class TypeOwnerStrategy implements TokenOwnerDetector.DetectionStrategy {
                 return Optional.of(parent);
             }
         }
+        // Type pattern expression: String s
+        if (parent instanceof TypePatternExpr) {
+            TypePatternExpr pattern = (TypePatternExpr) parent;
+            if (current.equals(pattern.getType()) || isAncestorOf(pattern.getType(), current)) {
+                return Optional.of(parent);
+            }
+        }
         // Record pattern expression
         if (parent instanceof RecordPatternExpr) {
             RecordPatternExpr pattern = (RecordPatternExpr) parent;

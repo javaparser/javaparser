@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.javaparser.*;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.expr.InstanceOfExpr;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.AbstractResolutionTest;
@@ -68,8 +69,10 @@ public abstract class AbstractNameLogicTest extends AbstractResolutionTest {
     private Node getNameInCode(
             String code, String name, ParseStart parseStart, boolean tollerant, Optional<TypeSolver> typeSolver) {
         Node root = parse(code, parseStart, typeSolver);
-        List<Node> allNames =
-                root.findAll(Node.class).stream().filter(NameLogic::isAName).collect(Collectors.toList());
+        List<Node> allNames = root.findAll(Node.class).stream()
+                .filter(NameLogic::isAName)
+                .filter(n -> !isShadowedInstanceOfType(n))
+                .collect(Collectors.toList());
         List<Node> matchingNames = allNames.stream()
                 .filter(n -> NameLogic.nameAsString(n).equals(name))
                 .collect(Collectors.toList());
@@ -100,5 +103,18 @@ public abstract class AbstractNameLogicTest extends AbstractResolutionTest {
         } else {
             return matchingNames.get(0);
         }
+    }
+
+    private static boolean isShadowedInstanceOfType(Node node) {
+        Node current = node;
+        while (current != null) {
+            Node parent = current.getParentNode().orElse(null);
+            if (parent instanceof InstanceOfExpr) {
+                InstanceOfExpr ioe = (InstanceOfExpr) parent;
+                return ioe.getPattern().isPresent() && ioe.getType() == current;
+            }
+            current = parent;
+        }
+        return false;
     }
 }

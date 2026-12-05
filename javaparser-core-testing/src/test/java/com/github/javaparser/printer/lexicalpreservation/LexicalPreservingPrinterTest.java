@@ -36,6 +36,7 @@ import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.comments.LineComment;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.*;
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.ast.type.UnionType;
@@ -2045,6 +2046,170 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
                         "    private int added;",
                         "}",
                         ""),
+                LexicalPreservingPrinter.print(cu));
+    }
+
+    // issue 4830: UnsupportedOperationException when removing pattern from InstanceOfExpr
+    @Test
+    void issue4830_removingPatternFromInstanceOfExpr() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+        considerCode("public class Foo {\n"
+                + "    public void processObject(Object obj) {\n"
+                + "        if (obj instanceof String s) {\n"
+                + "            System.out.println(s);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}");
+
+        cu.findAll(InstanceOfExpr.class).forEach(InstanceOfExpr::removePattern);
+
+        String expected = "public class Foo {\n"
+                + "    public void processObject(Object obj) {\n"
+                + "        if (obj instanceof String) {\n"
+                + "            System.out.println(s);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}";
+        assertEqualsStringIgnoringEol(expected, LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void issue4830_removingFinalPatternFromInstanceOfExpr() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+        considerCode("public class Foo {\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof final String s) {\n"
+                + "            System.out.println(s);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}");
+
+        cu.findAll(InstanceOfExpr.class).forEach(InstanceOfExpr::removePattern);
+
+        String expected = "public class Foo {\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof String) {\n"
+                + "            System.out.println(s);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}";
+        assertEqualsStringIgnoringEol(expected, LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void issue4830_removingRecordPatternFromInstanceOfExpr() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+        considerCode("public class Foo {\n"
+                + "    record Point(int x, int y) {}\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof Point(int x, int y)) {\n"
+                + "            System.out.println(x);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}");
+
+        cu.findAll(InstanceOfExpr.class).forEach(InstanceOfExpr::removePattern);
+
+        String expected = "public class Foo {\n"
+                + "    record Point(int x, int y) {}\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof Point) {\n"
+                + "            System.out.println(x);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}";
+        assertEqualsStringIgnoringEol(expected, LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void issue4830_removingAnnotatedPatternFromInstanceOfExpr() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+        considerCode("public class Foo {\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof @A String s) {\n"
+                + "            System.out.println(s);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}");
+
+        cu.findAll(InstanceOfExpr.class).forEach(InstanceOfExpr::removePattern);
+
+        String expected = "public class Foo {\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof @A String) {\n"
+                + "            System.out.println(s);\n"
+                + "        }\n"
+                + "    }\n"
+                + "}";
+        assertEqualsStringIgnoringEol(expected, LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void issue4830_addingAndModifyingPatternOnInstanceOfExpr() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+        considerCode("public class Foo {\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof String) {\n"
+                + "        }\n"
+                + "    }\n"
+                + "}");
+
+        InstanceOfExpr expr = cu.findFirst(InstanceOfExpr.class).orElseThrow(AssertionError::new);
+        TypePatternExpr pattern =
+                new TypePatternExpr(new NodeList<>(), new ClassOrInterfaceType(null, "String"), new SimpleName("s"));
+        expr.setPattern(pattern);
+        assertEqualsStringIgnoringEol(
+                "public class Foo {\n"
+                        + "    public void m(Object obj) {\n"
+                        + "        if (obj instanceof String s) {\n"
+                        + "        }\n"
+                        + "    }\n"
+                        + "}",
+                LexicalPreservingPrinter.print(cu));
+
+        pattern.addModifier(Modifier.Keyword.FINAL);
+        pattern.setName(new SimpleName("str"));
+        assertEqualsStringIgnoringEol(
+                "public class Foo {\n"
+                        + "    public void m(Object obj) {\n"
+                        + "        if (obj instanceof final String str) {\n"
+                        + "        }\n"
+                        + "    }\n"
+                        + "}",
+                LexicalPreservingPrinter.print(cu));
+
+        expr.removePattern();
+        assertEqualsStringIgnoringEol(
+                "public class Foo {\n"
+                        + "    public void m(Object obj) {\n"
+                        + "        if (obj instanceof String) {\n"
+                        + "        }\n"
+                        + "    }\n"
+                        + "}",
+                LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void issue4830_modifyingParsedTypePatternInInstanceOfExpr() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+        considerCode("public class Foo {\n"
+                + "    public void m(Object obj) {\n"
+                + "        if (obj instanceof String s) {\n"
+                + "        }\n"
+                + "    }\n"
+                + "}");
+
+        TypePatternExpr pattern = cu.findFirst(TypePatternExpr.class).orElseThrow(AssertionError::new);
+        pattern.setName(new SimpleName("str"));
+        pattern.setType(new ClassOrInterfaceType(null, "Integer"));
+
+        assertEqualsStringIgnoringEol(
+                "public class Foo {\n"
+                        + "    public void m(Object obj) {\n"
+                        + "        if (obj instanceof Integer str) {\n"
+                        + "        }\n"
+                        + "    }\n"
+                        + "}",
                 LexicalPreservingPrinter.print(cu));
     }
 }
