@@ -95,6 +95,12 @@ class Java7ValidatorTest {
     }
 
     @Test
+    void underscoresInOctalLiteralWithIllegalDigit() {
+        ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("0_8"));
+        assertProblems(result, "(line 1,col 1) Illegal digit in an octal literal.");
+    }
+
+    @Test
     void multiCatch() {
         ParseResult<Statement> result = javaParser.parse(STATEMENT, provider("try{}catch(Abc|Def e){}"));
         assertNoProblems(result);
