@@ -1273,10 +1273,12 @@ public class Difference {
                 // value();\n</code>
                 // not <code>  \nvalue();</code> --> this case appears on member replacement for example
                 if (!isPreviousElementNewline && !isFirstElement && !previousIsWhiteSpace) {
-                    // Insert after the new line
-                    originalIndex++;
-                    // We want to adjust the indentation while considering the new element that we
-                    // added
+                    // Insert after all consecutive newline characters.
+                    // Adjust indentation while considering the new element.
+                    while (originalIndex < originalElements.size()
+                            && originalElements.get(originalIndex).isNewline()) {
+                        originalIndex++;
+                    }
                     originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
                 }
                 nodeText.addElement(originalIndex, addedTextElement);

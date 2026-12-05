@@ -2047,4 +2047,34 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
                         ""),
                 LexicalPreservingPrinter.print(cu));
     }
+
+    @Test
+    void insertImportFirstExpectsLineBreaksToBeCorrect() {
+        String code = "package foo;\n"
+                + "\n"
+                + "import java.net.URI;\n"
+                + "import java.net.URLEncoder;\n"
+                + "\n"
+                + "import static com.google.common.base.Charsets.UTF_8;\n"
+                + "\n"
+                + "public class SomeClass {\n"
+                + "}";
+
+        considerCode(code);
+
+        cu.getImports().addFirst(new ImportDeclaration("com.example.bar", false, false));
+
+        String expected = "package foo;\n"
+                + "\n"
+                + "import com.example.bar;\n"
+                + "import java.net.URI;\n"
+                + "import java.net.URLEncoder;\n"
+                + "\n"
+                + "import static com.google.common.base.Charsets.UTF_8;\n"
+                + "\n"
+                + "public class SomeClass {\n"
+                + "}";
+
+        assertEquals(expected, LexicalPreservingPrinter.print(cu));
+    }
 }
