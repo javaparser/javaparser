@@ -2727,7 +2727,11 @@ Type Type(NodeList<AnnotationExpr> annotations):
 }
 {
     (
-        LOOKAHEAD(PrimitiveType(annotations) Annotations() "[" | ClassOrInterfaceType(annotations))
+        // Looking up the SimpleName a ClassOrInterfaceType starts with is the same choice as looking up the
+        // whole type, since everything that can follow that SimpleName is optional. Scanning the whole type
+        // here costs time quadratic in the nesting depth of its type arguments, because every nested Type()
+        // scans what is left of the type it is nested in all over again.
+        LOOKAHEAD(PrimitiveType(annotations) Annotations() "[" | SimpleName())
         ret = ReferenceType(annotations)
      |
         ret = PrimitiveType(annotations)
