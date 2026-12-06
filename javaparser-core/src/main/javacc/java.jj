@@ -848,10 +848,12 @@ MORE: { <ENTER_TEXT_BLOCK: "\"\"\"" >: IN_TEXT_BLOCK }
 
 TOKEN :
 {
-  < IDENTIFIER:
-      <NON_UNDERSCORE_LETTER> (<PART_LETTER>)*
-    | "\u005f" (<PART_LETTER>)+
-  >
+  < IDENTIFIER: ( <NON_UNDERSCORE_LETTER> | "_" ) (<PART_LETTER>)* >
+  {
+     if (matchedToken.image.equals("_")) {
+         matchedToken.kind = UNNAMED_PLACEHOLDER;
+     }
+  }
 |
   < #NON_UNDERSCORE_LETTER: [
          "\u0024",  "\u0041"-"\u005a",  "\u0061"-"\u007a",  "\u00a2"-"\u00a5",  "\u00aa",  "\u00b5",
