@@ -78,7 +78,8 @@ public class SourceZip {
      *
      * @return A list of path-compilation unit pairs.
      *
-     * @throws IOException If an error occurs while trying to parse the given source.
+     * @throws IOException If an error occurs while trying to parse the given source, or if an entry of the ZIP is an
+     * absolute path or resolves outside of the ZIP root. In that case no entry of the ZIP is parsed.
      */
     public List<Pair<Path, ParseResult<CompilationUnit>>> parse() throws IOException {
         Log.info("Parsing zip at \"%s\"", () -> zipPath);
@@ -93,19 +94,33 @@ public class SourceZip {
      *
      * @return A list of path-compilation unit pairs.
      *
-     * @throws IOException If an error occurs while trying to parse the given source.
+     * @throws IOException If an error occurs while trying to parse the given source, or if an entry of the ZIP is an
+     * absolute path or resolves outside of the ZIP root. In that case the archive is rejected before any entry is
+     * parsed, so the callback is not called at all.
      */
     public SourceZip parse(Callback callback) throws IOException {
         Log.info("Parsing zip at \"%s\"", () -> zipPath);
         JavaParser javaParser = new JavaParser(parserConfiguration);
         try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
+            // Callback.process documents its first parameter as the relative path of the entry inside the ZIP, so
+            // collect the entries first and check each name against that contract. An entry name that breaks it
+            // fails the whole archive before anything is parsed, rather than after the callback has already seen
+            // the entries preceding it.
+            List<ZipEntry> javaEntries = new ArrayList<>();
             for (ZipEntry entry : Collections.list(zipFile.entries())) {
                 if (!entry.isDirectory() && entry.getName().endsWith(".java")) {
-                    Log.info("Parsing zip entry \"%s\"", () -> entry.getName());
-                    final ParseResult<CompilationUnit> result =
-                            javaParser.parse(COMPILATION_UNIT, provider(zipFile.getInputStream(entry)));
-                    callback.process(Paths.get(entry.getName()), result);
+                    Path entryPath = Paths.get(entry.getName());
+                    if (entryPath.getRoot() != null || entryPath.normalize().startsWith("..")) {
+                        throw new IOException("Zip entry is not a relative path inside the zip: " + entry.getName());
+                    }
+                    javaEntries.add(entry);
                 }
+            }
+            for (ZipEntry entry : javaEntries) {
+                Log.info("Parsing zip entry \"%s\"", () -> entry.getName());
+                final ParseResult<CompilationUnit> result =
+                        javaParser.parse(COMPILATION_UNIT, provider(zipFile.getInputStream(entry)));
+                callback.process(Paths.get(entry.getName()), result);
             }
         }
         return this;
