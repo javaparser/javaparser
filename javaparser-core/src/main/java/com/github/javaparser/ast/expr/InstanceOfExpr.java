@@ -28,6 +28,7 @@ import com.github.javaparser.ast.Generated;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.nodeTypes.NodeWithExpression;
 import com.github.javaparser.ast.nodeTypes.NodeWithType;
+import com.github.javaparser.ast.observer.AstObserverAdapter;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.ast.type.ReferenceType;
@@ -128,6 +129,43 @@ public class InstanceOfExpr extends Expression
         setType(type);
         setPattern(pattern);
         customInitialization();
+    }
+
+    /**
+     * When a pattern is present, the duplicated {@code type} field is not printed by LPP directly
+     * (the pattern owns and prints its own type). Mark {@code type} as phantom while a pattern is
+     * attached so LPP does not store duplicate text elements or steal tokens from the pattern.
+     */
+    @Override
+    public void customInitialization() {
+        register(
+                new AstObserverAdapter() {
+
+                    @Override
+                    public void propertyChange(
+                            Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
+                        if (property == ObservableProperty.PATTERN) {
+                            updateTypePhantomState(type, newValue != null);
+                        } else if (property == ObservableProperty.TYPE) {
+                            updateTypePhantomState((ReferenceType) oldValue, false);
+                            updateTypePhantomState((ReferenceType) newValue, pattern != null);
+                        }
+                    }
+                },
+                ObserverRegistrationMode.JUST_THIS_NODE);
+        updateTypePhantomState(type, pattern != null);
+    }
+
+    private void updateTypePhantomState(ReferenceType targetType, boolean isPhantom) {
+        if (targetType != null) {
+            targetType.walk(node -> {
+                if (isPhantom) {
+                    node.setData(PHANTOM_KEY, true);
+                } else {
+                    node.removeData(PHANTOM_KEY);
+                }
+            });
+        }
     }
 
     /**
