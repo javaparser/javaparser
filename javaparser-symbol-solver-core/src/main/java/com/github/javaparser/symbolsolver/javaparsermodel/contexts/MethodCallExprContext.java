@@ -218,14 +218,6 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         // Javassist (a JDK or library class) is still resolved on its declared signatures.
         Collection<ResolvedReferenceType> receiverTypes = findReceiverTypes(wrappedNode.getScope());
 
-        if (receiverTypes.isEmpty()) {
-            // if the bounds of a type parameter are empty, then the bound is implicitly "extends Object"
-            // we don't make this _ex_plicit in the data representation because that would affect codegen
-            // and make everything generate like <T extends Object> instead of <T>
-            // https://github.com/javaparser/javaparser/issues/2044
-            receiverTypes = Collections.singleton(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
-        }
-
         for (ResolvedReferenceType receiverType : receiverTypes) {
             SymbolReference<ResolvedMethodDeclaration> res =
                     MethodResolutionLogic.solveMethodInType(receiverType, name, argumentsTypes, false);

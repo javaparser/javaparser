@@ -75,14 +75,6 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
         Collection<ResolvedReferenceType> receiverTypes = findReceiverTypes(Optional.of(wrappedNode.getScope()));
         Collection<ResolvedReferenceTypeDeclaration> rrtds = toTypeDeclarations(receiverTypes);
 
-        if (rrtds.isEmpty()) {
-            // if the bounds of a type parameter are empty, then the bound is implicitly "extends Object"
-            // we don't make this _ex_plicit in the data representation because that would affect codegen
-            // and make everything generate like <T extends Object> instead of <T>
-            // https://github.com/javaparser/javaparser/issues/2044
-            rrtds = Collections.singleton(typeSolver.getSolvedJavaLangObject());
-        }
-
         for (ResolvedReferenceTypeDeclaration rrtd : rrtds) {
             SymbolReference<ResolvedMethodDeclaration> firstResAttempt =
                     MethodResolutionLogic.solveMethodInType(rrtd, name, argumentsTypes, false);
