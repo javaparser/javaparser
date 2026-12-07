@@ -198,8 +198,16 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
      * type arguments that {@link #findReceiverTypes(Optional)} keeps.
      */
     protected Collection<ResolvedReferenceTypeDeclaration> findTypeDeclarations(Optional<Expression> optScope) {
+        return toTypeDeclarations(findReceiverTypes(optScope));
+    }
+
+    /**
+     * The declarations of {@code receiverTypes}, e.g. as returned by {@link #findReceiverTypes(Optional)}.
+     */
+    protected static Collection<ResolvedReferenceTypeDeclaration> toTypeDeclarations(
+            Collection<ResolvedReferenceType> receiverTypes) {
         // TODO: Figure out if it is appropriate to remove the orElseThrow() -- if so, how...
-        return findReceiverTypes(optScope).stream()
+        return receiverTypes.stream()
                 .map(receiverType -> receiverType
                         .getTypeDeclaration()
                         .orElseThrow(() -> new RuntimeException("TypeDeclaration unexpectedly empty.")))

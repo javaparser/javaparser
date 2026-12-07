@@ -25,6 +25,7 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import static com.github.javaparser.resolution.model.SymbolReference.solved;
 import static com.github.javaparser.resolution.model.SymbolReference.unsolved;
 
+import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Node;
@@ -476,13 +477,11 @@ public class JavaParserFacade {
      */
     public Collection<ResolvedReferenceType> findReceiverTypes(ResolvedType type) {
         Collection<ResolvedReferenceType> result = collectReceiverTypes(type);
-        // Object is a member of every interface (JLS §9.2) and the implicit upper bound of every type variable
-        // (JLS §4.4), unless one of the receivers is a class, which has Object as a superclass. With no receiver,
-        // or only interfaces, add it explicitly.
-        boolean hasClass = result.stream()
-                .map(ResolvedReferenceType::getTypeDeclaration)
-                .anyMatch(decl -> decl.isPresent() && !decl.get().isInterface());
-        if (!hasClass) {
+        // An interface has the public instance methods of Object as members (JLS §9.2), and Object is the bound
+        // of a type variable declared without one (JLS §4.4). A class receiver already inherits them from its
+        // superclass. With no receiver, or only interfaces, add Object explicitly. Object then brings its
+        // protected methods too: the callers drop them with isMemberOfReceivers().
+        if (result.stream().noneMatch(JavaParserFacade::isClassReceiver)) {
             result = new ArrayList<>(result);
             result.add(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
         }
@@ -532,12 +531,18 @@ public class JavaParserFacade {
     /**
      * The member methods of the type to search for a method reference (JLS §15.13.1): the declared and inherited
      * methods of {@link #findReceiverTypes(ResolvedType)}, where for an array clone() is public and returns the
-     * array type (JLS §10.7).
+     * array type (JLS §10.7). When the receivers are only interfaces, the methods of Object are restricted to its
+     * public instance methods (JLS §9.2), so that e.g. {@code Runnable::clone} is not resolved.
      */
     private Set<MethodUsage> getMethodsOfScopeType(ResolvedType type) {
+        Collection<ResolvedReferenceType> receivers = findReceiverTypes(type);
         Set<MethodUsage> methods = new LinkedHashSet<>();
-        for (ResolvedReferenceType receiver : findReceiverTypes(type)) {
-            methods.addAll(receiver.getAllMethodsAsUsages());
+        for (ResolvedReferenceType receiver : receivers) {
+            for (MethodUsage method : receiver.getAllMethodsAsUsages()) {
+                if (isMemberOfReceivers(method.getDeclaration(), receivers)) {
+                    methods.add(method);
+                }
+            }
         }
         if (type.isArray()) {
             Set<MethodUsage> arrayMethods = new LinkedHashSet<>();
@@ -550,6 +555,39 @@ public class JavaParserFacade {
             return arrayMethods;
         }
         return methods;
+    }
+
+    /**
+     * Whether {@code method}, found by looking up a member of {@code receivers} (as returned by
+     * {@link #findReceiverTypes(ResolvedType)}), is a member of the type they stand for.
+     * <p>
+     * When the receivers are only interfaces, besides {@code Object}, the type has the methods of {@code Object}
+     * only if they are public instance methods (JLS §9.2). This is also the case for a type variable bounded by
+     * interfaces only, whose members are those of a notional interface (JLS §4.4, §4.9). The protected methods of
+     * {@code Object}, e.g. {@code clone()}, are then not members, while they are for a class, an array (JLS §10.7)
+     * or a type variable without a bound. Access control (JLS §6.6) is not checked.
+     */
+    public static boolean isMemberOfReceivers(
+            ResolvedMethodDeclaration method, Collection<ResolvedReferenceType> receivers) {
+        if (!method.declaringType().isJavaLangObject()
+                || (method.accessSpecifier() == AccessSpecifier.PUBLIC && !method.isStatic())) {
+            return true;
+        }
+        boolean onlyInterfaces = receivers.stream().anyMatch(receiver -> !receiver.isJavaLangObject())
+                && receivers.stream()
+                        .filter(receiver -> !receiver.isJavaLangObject())
+                        .noneMatch(JavaParserFacade::isClassReceiver);
+        return !onlyInterfaces;
+    }
+
+    /**
+     * Whether a receiver is known to be a class, which inherits the methods of {@code Object} from its superclass.
+     * A receiver without a type declaration is handled as an interface.
+     */
+    private static boolean isClassReceiver(ResolvedReferenceType receiver) {
+        return receiver.getTypeDeclaration()
+                .map(declaration -> !declaration.isInterface())
+                .orElse(false);
     }
 
     public MethodUsage toMethodUsage(MethodReferenceExpr methodReferenceExpr, List<ResolvedType> paramTypes) {

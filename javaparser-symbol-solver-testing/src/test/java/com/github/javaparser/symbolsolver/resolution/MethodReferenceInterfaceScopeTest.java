@@ -39,8 +39,9 @@ import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 /**
- * Method references whose scope has an interface type: the methods of {@code java.lang.Object} are members of every
- * interface (JLS 9.2), so e.g. {@code Runnable::hashCode} and {@code charSequence::equals} resolve.
+ * Method references whose scope has an interface type: the public instance methods of {@code java.lang.Object} are
+ * members of every interface (JLS 9.2), so e.g. {@code Runnable::hashCode} and {@code charSequence::equals} resolve,
+ * while the protected ones, e.g. {@code Runnable::clone}, do not.
  */
 class MethodReferenceInterfaceScopeTest {
 
@@ -66,6 +67,10 @@ class MethodReferenceInterfaceScopeTest {
                 parse(code).findFirst(MethodReferenceExpr.class).get();
         ResolvedType receiver = expr.getScope().calculateResolvedType();
         return JavaParserFacade.get(TYPE_SOLVER).toMethodUsage(expr, Arrays.asList(receiver));
+    }
+
+    private static String resolveDeclaration(String code) {
+        return parse(code).findFirst(MethodReferenceExpr.class).get().resolve().getQualifiedSignature();
     }
 
     private static String collectType(String code) {
@@ -112,6 +117,182 @@ class MethodReferenceInterfaceScopeTest {
                 UnsolvedSymbolException.class,
                 () -> resolveUnboundAsUsage(
                         "class Test { void m() { Function<Runnable, Integer> f = Runnable::intValue; } }"));
+    }
+
+    @Test
+    void protectedObjectMethodOfInterfaceIsNotResolved() {
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveUnboundAsUsage(
+                        "class Test { void m() { Function<Runnable, Object> f = Runnable::clone; } }"));
+    }
+
+    @Test
+    void protectedObjectMethodOfBoundInterfaceIsNotResolved() {
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveAsUsage("class Test { void m(Runnable r) { Supplier<Object> s = r::clone; } }"));
+    }
+
+    @Test
+    void protectedObjectMethodOfInterfaceBoundedTypeVariableIsNotResolved() {
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveAsUsage(
+                        "class Test { <T extends Runnable> void m(T t) { Supplier<Object> s = t::clone; } }"));
+    }
+
+    @Test
+    void protectedObjectMethodOfTypeVariableBoundedByTypeVariableBoundedByInterfaceIsNotResolved() {
+        // JLS 4.9: the bound U contributes only its public members, and the induced type is a notional interface
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveAsUsage("class Test { <U extends Runnable, T extends U> void m(T t) { "
+                        + "Supplier<Object> s = t::clone; } }"));
+    }
+
+    @Test
+    void protectedObjectMethodOfTypeVariableBoundedBySeveralInterfacesIsNotResolved() {
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveAsUsage("class Test { <T extends Runnable & AutoCloseable> void m(T t) { "
+                        + "Supplier<Object> s = t::clone; } }"));
+    }
+
+    @Test
+    void publicObjectMethodOfTypeVariableBoundedBySeveralInterfaces() {
+        MethodUsage usage = resolveAsUsage("class Test { <T extends Runnable & AutoCloseable> void m(T t) { "
+                + "IntSupplier s = t::hashCode; } }");
+
+        assertEquals("hashCode", usage.getName());
+        assertEquals("java.lang.Object", usage.declaringType().getQualifiedName());
+    }
+
+    @Test
+    void protectedObjectMethodOfTypeVariableBoundedByClassAndInterfaceIsResolved() {
+        // JLS 4.9: with a class bound, the induced type is a notional class, which inherits the protected methods
+        // of Object (JLS 8.4.8). Access control (JLS 6.6.2) is not checked.
+        MethodUsage usage = resolveAsUsage(
+                "class Test { <T extends Number & Runnable> void m(T t) { Supplier<Object> s = t::clone; } }");
+
+        assertEquals("clone", usage.getName());
+        assertEquals("java.lang.Object", usage.declaringType().getQualifiedName());
+    }
+
+    @Test
+    void protectedObjectMethodOfClassIsResolved() {
+        // A class inherits the protected methods of Object (JLS 8.4.8). Access control (JLS 6.6.2) is not checked.
+        MethodUsage usage = resolveAsUsage("class Test { void m(Number n) { Supplier<Object> s = n::clone; } }");
+
+        assertEquals("clone", usage.getName());
+        assertEquals("java.lang.Object", usage.declaringType().getQualifiedName());
+    }
+
+    @Test
+    void publicObjectMethodOfTypeBoundedBySeveralInterfacesAsUnboundReference() {
+        MethodUsage usage = resolveUnboundAsUsage("class Test { <T extends Runnable & AutoCloseable> void m() { "
+                + "ToIntFunction<T> f = T::hashCode; } }");
+
+        assertEquals("hashCode", usage.getName());
+        assertEquals("java.lang.Object", usage.declaringType().getQualifiedName());
+    }
+
+    @Test
+    void protectedObjectMethodOfTypeBoundedBySeveralInterfacesAsUnboundReferenceIsNotResolved() {
+        // JLS 4.9: a notional interface is induced; javac reports an access error instead
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveUnboundAsUsage("class Test { <T extends Runnable & AutoCloseable> void m() { "
+                        + "Function<T, Object> f = T::clone; } }"));
+    }
+
+    @Test
+    void protectedObjectMethodOfTypeVariableBoundedByObjectAndInterfaceIsNotResolved() {
+        // JLS 4.9: Ck is Object, so the induced type is a notional interface, whose members are the public
+        // members of Object (JLS 9.2). javac reports an access error instead.
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveAsUsage("class Test { <T extends Object & Runnable> void m(T t) { "
+                        + "Supplier<Object> s = t::clone; } }"));
+    }
+
+    @Test
+    void objectMethodRedeclaredByInterfaceIsResolved() {
+        // clone() is protected in Object, so it is not one of the methods of JLS 9.2: the interface declares it
+        // as an ordinary public abstract method.
+        String code = "interface Test extends Cloneable { Object clone(); "
+                + "default void m() { Supplier<Object> s = this::clone; } }";
+
+        MethodUsage usage = resolveAsUsage(code);
+
+        assertEquals("clone", usage.getName());
+        assertEquals("Test", usage.declaringType().getQualifiedName());
+        assertEquals("Test.clone()", resolveDeclaration(code));
+    }
+
+    @Test
+    void objectMethodRedeclaredBySuperinterfaceIsResolved() {
+        String code = "interface Cloner { Object clone(); } "
+                + "interface Test extends Cloner, Runnable { default void m() { Supplier<Object> s = this::clone; } }";
+
+        MethodUsage usage = resolveAsUsage(code);
+
+        assertEquals("clone", usage.getName());
+        assertEquals("Cloner", usage.declaringType().getQualifiedName());
+        assertEquals("Cloner.clone()", resolveDeclaration(code));
+    }
+
+    @Test
+    void methodOfAnyInterfaceBoundIsResolvedOverProtectedObjectMethod() {
+        MethodUsage usage = resolveAsUsage("interface Finalizer { void finalize(Object... xs); } "
+                + "class Test { <T extends Runnable & Finalizer> void m(T t) { Runnable r = t::finalize; } }");
+
+        assertEquals("finalize", usage.getName());
+        assertEquals("Finalizer", usage.declaringType().getQualifiedName());
+    }
+
+    @Test
+    void declarationOfPublicObjectMethodOfInterface() {
+        assertEquals(
+                "java.lang.Object.hashCode()",
+                resolveDeclaration("class Test { void m() { Function<Runnable, Integer> f = Runnable::hashCode; } }"));
+        assertEquals(
+                "java.lang.Object.hashCode()",
+                resolveDeclaration("class Test { void m(Runnable r) { IntSupplier s = r::hashCode; } }"));
+    }
+
+    @Test
+    void declarationOfProtectedObjectMethodOfInterfaceIsNotResolved() {
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveDeclaration(
+                        "class Test { void m() { Function<Runnable, Object> f = Runnable::clone; } }"));
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveDeclaration("class Test { void m(Runnable r) { Supplier<Object> s = r::clone; } }"));
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> resolveDeclaration(
+                        "class Test { <T extends Runnable> void m(T t) { Supplier<Object> s = t::clone; } }"));
+    }
+
+    @Test
+    void declarationOfProtectedObjectMethodOfClassIsResolved() {
+        // Access control (JLS 6.6.2) is not checked.
+        assertEquals(
+                "java.lang.Object.clone()",
+                resolveDeclaration("class Test { void m(Number n) { Supplier<Object> s = n::clone; } }"));
+        assertEquals(
+                "java.lang.Object.clone()",
+                resolveDeclaration("class Test { <T> void m(T t) { Supplier<Object> s = t::clone; } }"));
+    }
+
+    @Test
+    void streamMapWithProtectedObjectMethodOfInterfaceIsNotResolved() {
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> collectType("class Test { Object m(List<Runnable> l) { "
+                        + "return l.stream().map(Runnable::clone).collect(Collectors.toList()); } }"));
     }
 
     @Test

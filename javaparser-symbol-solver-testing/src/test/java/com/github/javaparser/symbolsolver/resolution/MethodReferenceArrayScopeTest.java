@@ -123,7 +123,9 @@ class MethodReferenceArrayScopeTest {
             value = {
                 "ToIntFunction<int[]> | int[]::hashCode",
                 "Function<String[], String> | String[]::toString",
-                "Function<int[], Class<?>> | int[]::getClass"
+                "Function<int[], Class<?>> | int[]::getClass",
+                // protected, but inherited from Object (JLS 10.7)
+                "Consumer<int[]> | int[]::finalize"
             })
     void arrayHasTheMethodsOfObject(String target, String methodReference) {
         MethodReferenceExpr expr = parse(target, methodReference);
