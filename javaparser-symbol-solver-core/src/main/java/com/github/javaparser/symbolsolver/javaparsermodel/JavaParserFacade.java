@@ -474,6 +474,17 @@ public class JavaParserFacade {
      * array, an unbounded wildcard or an unbounded type variable, and the common ancestor of a union type. The type
      * arguments are kept, e.g. {@code Box<String>} for {@code ? extends Box<String>}. Several types are returned for
      * a type variable bounded by an intersection (JLS §4.4).
+     * <p>
+     * When none of these types is a class, i.e. when they are only interfaces, {@code Object} is added to them: an
+     * interface has the public instance methods of {@code Object} as members (JLS §9.2). Its other methods, e.g. the
+     * protected {@code clone()}, are not members then; callers drop them with
+     * {@link #isMemberOfReceivers(ResolvedMethodDeclaration, Collection)}. The result is therefore never empty.
+     * <p>
+     * Approximation: {@code ? super X} is reduced to {@code X}, which is lenient. By capture conversion (JLS §5.1.10)
+     * such a scope has the type of a fresh type variable whose upper bound is the bound declared for the type
+     * parameter, usually {@code Object}, and {@code X} is only its lower bound, so the members of {@code X} are not
+     * members of the scope. For example, {@code l.get(0).run()} on a {@code List<? super Runnable> l} resolves
+     * here, while javac rejects it.
      */
     public Collection<ResolvedReferenceType> findReceiverTypes(ResolvedType type) {
         Collection<ResolvedReferenceType> result = collectReceiverTypes(type);
