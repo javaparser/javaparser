@@ -423,7 +423,7 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
      */
     @Override
     public Set<ResolvedMethodDeclaration> getDeclaredMethods() {
-        Set<ResolvedMethodDeclaration> methods = new HashSet<>();
+        Set<ResolvedMethodDeclaration> methods = new LinkedHashSet<>();
         for (BodyDeclaration<?> member : wrappedNode.getMembers()) {
             if (member instanceof MethodDeclaration) {
                 methods.add(new JavaParserMethodDeclaration((MethodDeclaration) member, typeSolver));

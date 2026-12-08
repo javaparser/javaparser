@@ -188,7 +188,7 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
     public Set<ResolvedMethodDeclaration> getDeclaredMethods() {
         return findMembersOfKind(MethodDeclaration.class).stream()
                 .map(method -> new JavaParserMethodDeclaration(method, typeSolver))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Override
