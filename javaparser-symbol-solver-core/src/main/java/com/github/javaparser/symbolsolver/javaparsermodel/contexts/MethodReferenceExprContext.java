@@ -43,6 +43,7 @@ import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import java.util.*;
@@ -71,25 +72,23 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
 
         argumentsTypes.addAll(inferArgumentTypes());
 
-        Collection<ResolvedReferenceTypeDeclaration> rrtds = findTypeDeclarations(Optional.of(wrappedNode.getScope()));
-
-        if (rrtds.isEmpty()) {
-            // if the bounds of a type parameter are empty, then the bound is implicitly "extends Object"
-            // we don't make this _ex_plicit in the data representation because that would affect codegen
-            // and make everything generate like <T extends Object> instead of <T>
-            // https://github.com/javaparser/javaparser/issues/2044
-            rrtds = Collections.singleton(typeSolver.getSolvedJavaLangObject());
-        }
+        Collection<ResolvedReferenceType> receiverTypes = findReceiverTypes(Optional.of(wrappedNode.getScope()));
+        Collection<ResolvedReferenceTypeDeclaration> rrtds = toTypeDeclarations(receiverTypes);
 
         for (ResolvedReferenceTypeDeclaration rrtd : rrtds) {
             SymbolReference<ResolvedMethodDeclaration> firstResAttempt =
                     MethodResolutionLogic.solveMethodInType(rrtd, name, argumentsTypes, false);
-            if (firstResAttempt.isSolved()) {
+            // The declarations of an interface look up the methods of Object too, the protected ones included
+            if (firstResAttempt.isSolved()
+                    && JavaParserFacade.isMemberOfReceivers(
+                            firstResAttempt.getCorrespondingDeclaration(), receiverTypes)) {
                 return firstResAttempt;
             }
             SymbolReference<ResolvedMethodDeclaration> secondResAttempt =
                     MethodResolutionLogic.solveMethodInType(rrtd, name, Collections.emptyList(), false);
-            if (secondResAttempt.isSolved()) {
+            if (secondResAttempt.isSolved()
+                    && JavaParserFacade.isMemberOfReceivers(
+                            secondResAttempt.getCorrespondingDeclaration(), receiverTypes)) {
                 return secondResAttempt;
             }
         }
