@@ -569,6 +569,8 @@ public class JavaParserRecordDeclarationTest {
         }
     }
 
+    @Test
+    @EnabledForJreRange(min = org.junit.jupiter.api.condition.JRE.JAVA_14)
     void testGenericInvocation() {
         ParseResult<CompilationUnit> cu = javaParser.parse("record GenericBox<T> (T value) {}\n" + "class Test {\n"
                 + "  public static void main(String[] args) {\n"
