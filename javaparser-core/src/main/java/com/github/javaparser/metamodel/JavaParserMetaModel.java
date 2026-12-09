@@ -22,7 +22,9 @@ package com.github.javaparser.metamodel;
 
 import com.github.javaparser.ast.Generated;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -33,6 +35,8 @@ public final class JavaParserMetaModel {
     private JavaParserMetaModel() {}
 
     private static final List<BaseNodeMetaModel> nodeMetaModels = new ArrayList<>();
+
+    private static final Map<String, BaseNodeMetaModel> nodeMetaModelsByQualifiedName = new HashMap<>();
 
     @Generated("com.github.javaparser.generator.metamodel.MetaModelGenerator")
     private static void initializeConstructorParameters() {
@@ -443,6 +447,9 @@ public final class JavaParserMetaModel {
         localClassDeclarationStmtMetaModel
                 .getConstructorParameters()
                 .add(localClassDeclarationStmtMetaModel.classDeclarationPropertyMetaModel);
+        localEnumDeclarationStmtMetaModel
+                .getConstructorParameters()
+                .add(localEnumDeclarationStmtMetaModel.enumDeclarationPropertyMetaModel);
         localRecordDeclarationStmtMetaModel
                 .getConstructorParameters()
                 .add(localRecordDeclarationStmtMetaModel.recordDeclarationPropertyMetaModel);
@@ -576,6 +583,7 @@ public final class JavaParserMetaModel {
         nodeMetaModels.add(literalExprMetaModel);
         nodeMetaModels.add(literalStringValueExprMetaModel);
         nodeMetaModels.add(localClassDeclarationStmtMetaModel);
+        nodeMetaModels.add(localEnumDeclarationStmtMetaModel);
         nodeMetaModels.add(localRecordDeclarationStmtMetaModel);
         nodeMetaModels.add(longLiteralExprMetaModel);
         nodeMetaModels.add(markdownCommentMetaModel);
@@ -2547,6 +2555,18 @@ public final class JavaParserMetaModel {
         localClassDeclarationStmtMetaModel
                 .getDeclaredPropertyMetaModels()
                 .add(localClassDeclarationStmtMetaModel.classDeclarationPropertyMetaModel);
+        localEnumDeclarationStmtMetaModel.enumDeclarationPropertyMetaModel = new PropertyMetaModel(
+                localEnumDeclarationStmtMetaModel,
+                "enumDeclaration",
+                com.github.javaparser.ast.body.EnumDeclaration.class,
+                Optional.of(enumDeclarationMetaModel),
+                false,
+                false,
+                false,
+                false);
+        localEnumDeclarationStmtMetaModel
+                .getDeclaredPropertyMetaModels()
+                .add(localEnumDeclarationStmtMetaModel.enumDeclarationPropertyMetaModel);
         localRecordDeclarationStmtMetaModel.recordDeclarationPropertyMetaModel = new PropertyMetaModel(
                 localRecordDeclarationStmtMetaModel,
                 "recordDeclaration",
@@ -2998,11 +3018,15 @@ public final class JavaParserMetaModel {
 
     public static Optional<BaseNodeMetaModel> getNodeMetaModel(Class<?> c) {
         for (BaseNodeMetaModel nodeMetaModel : nodeMetaModels) {
-            if (nodeMetaModel.getTypeName().equals(c.getSimpleName())) {
+            if (nodeMetaModel.getType() == c) {
                 return Optional.of(nodeMetaModel);
             }
         }
         return Optional.empty();
+    }
+
+    public static Optional<BaseNodeMetaModel> getNodeMetaModel(String qualifiedClassName) {
+        return Optional.ofNullable(nodeMetaModelsByQualifiedName.get(qualifiedClassName));
     }
 
     @Generated("com.github.javaparser.generator.metamodel.NodeMetaModelGenerator")
@@ -3359,6 +3383,10 @@ public final class JavaParserMetaModel {
             new LocalClassDeclarationStmtMetaModel(Optional.of(statementMetaModel));
 
     @Generated("com.github.javaparser.generator.metamodel.NodeMetaModelGenerator")
+    public static final LocalEnumDeclarationStmtMetaModel localEnumDeclarationStmtMetaModel =
+            new LocalEnumDeclarationStmtMetaModel(Optional.of(statementMetaModel));
+
+    @Generated("com.github.javaparser.generator.metamodel.NodeMetaModelGenerator")
     public static final LocalRecordDeclarationStmtMetaModel localRecordDeclarationStmtMetaModel =
             new LocalRecordDeclarationStmtMetaModel(Optional.of(statementMetaModel));
 
@@ -3455,5 +3483,8 @@ public final class JavaParserMetaModel {
         initializeNodeMetaModels();
         initializePropertyMetaModels();
         initializeConstructorParameters();
+        for (BaseNodeMetaModel nodeMetaModel : nodeMetaModels) {
+            nodeMetaModelsByQualifiedName.put(nodeMetaModel.getQualifiedClassName(), nodeMetaModel);
+        }
     }
 }

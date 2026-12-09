@@ -39,7 +39,6 @@ import com.github.javaparser.ast.visitor.VoidVisitor;
 import com.github.javaparser.printer.configuration.PrettyPrinterConfiguration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -52,8 +51,6 @@ import java.util.stream.Collectors;
  */
 @Deprecated
 public class PrettyPrintVisitor implements VoidVisitor<Void> {
-
-    private static Pattern RTRIM = Pattern.compile("\\s+$");
 
     protected PrettyPrinterConfiguration configuration;
 
@@ -1020,6 +1017,9 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
         printComment(n.getComment(), arg);
         if (n.getOperator().isPrefix()) {
             printer.print(n.getOperator().asString());
+            if (UnaryOperatorSeparation.isRequired(n)) {
+                printer.print(" ");
+            }
         }
         n.getExpression().accept(this, arg);
         if (n.getOperator().isPostfix()) {
@@ -1210,6 +1210,13 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
         printOrphanCommentsBeforeThisChildNode(n);
         printComment(n.getComment(), arg);
         n.getClassDeclaration().accept(this, arg);
+    }
+
+    @Override
+    public void visit(final LocalEnumDeclarationStmt n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getEnumDeclaration().accept(this, arg);
     }
 
     @Override
@@ -1703,8 +1710,7 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
         if (configuration.isIgnoreComments()) {
             return;
         }
-        printer.print(n.getHeader())
-                .println(normalizeEolInTextBlock(RTRIM.matcher(n.getContent()).replaceAll(""), ""));
+        printer.print(n.getHeader()).println(trimTrailingSpaces(normalizeEolInTextBlock(n.getContent(), "")));
     }
 
     @Override

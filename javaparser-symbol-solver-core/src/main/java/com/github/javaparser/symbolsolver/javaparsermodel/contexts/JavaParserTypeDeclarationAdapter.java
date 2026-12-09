@@ -23,7 +23,6 @@ package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
 import static com.github.javaparser.symbolsolver.javaparsermodel.contexts.ClassOrInterfaceDeclarationContext.JAVA_BASE_MODULE_NAME;
 
-import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
@@ -40,16 +39,14 @@ import com.github.javaparser.resolution.declarations.*;
 import com.github.javaparser.resolution.logic.ConstructorResolutionLogic;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
-import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserInterfaceDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserTypeParameter;
+import com.github.javaparser.symbolsolver.logic.MemberResolutionLogic;
 import java.util.List;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
 /**
  * @author Federico Tomassetti
@@ -120,15 +117,8 @@ public class JavaParserTypeDeclarationAdapter {
             }
         }
 
-        // Before checking the ancestors of the node,
-        // it is necessary to check that the name to be resolved is not declared in the compilation unit.
-        // An example is provided in the issue https://github.com/javaparser/javaparser/issues/3214
-        SymbolReference<ResolvedTypeDeclaration> symbolRef = context.getParent()
-                .orElseThrow(() -> new RuntimeException("Parent context unexpectedly empty."))
-                .solveType(name, typeArguments);
-        if (symbolRef.isSolved()) return symbolRef;
-
-        // Check if is a type parameter
+        // A type parameter declared here shadows any same-named type in an enclosing scope (JLS 6.4.1),
+        // so it has to be checked before delegating to the parent context.
         if (wrappedNode instanceof NodeWithTypeParameters) {
             NodeWithTypeParameters<?> nodeWithTypeParameters = (NodeWithTypeParameters<?>) wrappedNode;
             for (TypeParameter astTpRaw : nodeWithTypeParameters.getTypeParameters()) {
@@ -137,6 +127,14 @@ public class JavaParserTypeDeclarationAdapter {
                 }
             }
         }
+
+        // Before checking the ancestors of the node,
+        // it is necessary to check that the name to be resolved is not declared in the compilation unit.
+        // An example is provided in the issue https://github.com/javaparser/javaparser/issues/3214
+        SymbolReference<ResolvedTypeDeclaration> symbolRef = context.getParent()
+                .orElseThrow(() -> new RuntimeException("Parent context unexpectedly empty."))
+                .solveType(name, typeArguments);
+        if (symbolRef.isSolved()) return symbolRef;
 
         // Check if the node implements other types
         if (wrappedNode instanceof NodeWithImplements) {
@@ -169,7 +167,8 @@ public class JavaParserTypeDeclarationAdapter {
             int firstDot = name.indexOf('.');
             String outerName = name.substring(0, firstDot);
             String remainingName = name.substring(firstDot + 1);
-            ResolvedTypeDeclaration outerType = checkAncestorsForType(outerName, this.typeDeclaration);
+            ResolvedTypeDeclaration outerType =
+                    MemberResolutionLogic.checkAncestorsForType(outerName, this.typeDeclaration);
             if (outerType instanceof JavaParserClassDeclaration) {
                 SymbolReference<ResolvedTypeDeclaration> innerRef =
                         ((JavaParserClassDeclaration) outerType).solveType(remainingName);
@@ -180,7 +179,7 @@ public class JavaParserTypeDeclarationAdapter {
                 if (innerRef.isSolved()) return innerRef;
             }
         } else {
-            ResolvedTypeDeclaration type = checkAncestorsForType(name, this.typeDeclaration);
+            ResolvedTypeDeclaration type = MemberResolutionLogic.checkAncestorsForType(name, this.typeDeclaration);
             if (type != null) {
                 return SymbolReference.solved(type);
             }
@@ -229,85 +228,12 @@ public class JavaParserTypeDeclarationAdapter {
         return true;
     }
 
-    /**
-     * Recursively checks the ancestors of the {@param declaration} if an internal type is declared with a name equal
-     * to {@param name}.
-     * TODO: Edit to remove return of null (favouring a return of optional)
-     * @return A ResolvedTypeDeclaration matching the {@param name}, null otherwise
-     */
-    private ResolvedTypeDeclaration checkAncestorsForType(String name, ResolvedReferenceTypeDeclaration declaration) {
-        for (ResolvedReferenceType ancestor : declaration.getAncestors(true)) {
-            try {
-                // TODO: Figure out if it is appropriate to remove the orElseThrow() -- if so, how...
-                ResolvedReferenceTypeDeclaration ancestorReferenceTypeDeclaration = ancestor.getTypeDeclaration()
-                        .orElseThrow(() -> new RuntimeException("TypeDeclaration unexpectedly empty."));
-
-                for (ResolvedTypeDeclaration internalTypeDeclaration :
-                        ancestorReferenceTypeDeclaration.internalTypes()) {
-                    boolean visible = true;
-                    if (internalTypeDeclaration instanceof ResolvedReferenceTypeDeclaration) {
-                        ResolvedReferenceTypeDeclaration resolvedReferenceTypeDeclaration =
-                                internalTypeDeclaration.asReferenceType();
-                        if (resolvedReferenceTypeDeclaration instanceof HasAccessSpecifier) {
-                            visible = ((HasAccessSpecifier) resolvedReferenceTypeDeclaration).accessSpecifier()
-                                    != AccessSpecifier.PRIVATE;
-                        }
-                    }
-                    if (internalTypeDeclaration.getName().equals(name)) {
-                        if (visible) {
-                            return internalTypeDeclaration;
-                        }
-                        return null;
-                    }
-                }
-
-                // check recursively the ancestors of this ancestor
-                ResolvedTypeDeclaration ancestorTypeDeclaration =
-                        checkAncestorsForType(name, ancestorReferenceTypeDeclaration);
-                if (ancestorTypeDeclaration != null) {
-                    return ancestorTypeDeclaration;
-                }
-            } catch (UnsupportedOperationException e) {
-                // just continue using the next ancestor
-            }
-        }
-        return null; // FIXME -- Avoid returning null.
-    }
-
     public SymbolReference<ResolvedMethodDeclaration> solveMethod(
             String name, List<ResolvedType> argumentsTypes, boolean staticOnly) {
 
-        // Begin by locating methods declared "here"
-        List<ResolvedMethodDeclaration> candidateMethods = typeDeclaration.getDeclaredMethods().stream()
-                .filter(m -> m.getName().equals(name))
-                .filter(m -> !staticOnly || m.isStatic())
-                .collect(Collectors.toList());
-
-        // Next, consider methods declared within ancestors.
-        // Note that we only consider ancestors when we are not currently at java.lang.Object (avoiding infinite
-        // recursion).
-        if (!typeDeclaration.isJavaLangObject()) {
-            for (ResolvedReferenceType ancestor : typeDeclaration.getAncestors(true)) {
-                Optional<ResolvedReferenceTypeDeclaration> ancestorTypeDeclaration = ancestor.getTypeDeclaration();
-
-                // Avoid recursion on self
-                if (ancestor.getTypeDeclaration().isPresent() && typeDeclaration != ancestorTypeDeclaration.get()) {
-                    // Consider methods declared on self
-                    candidateMethods.addAll(ancestor.getAllMethodsVisibleToInheritors().stream()
-                            .filter(m -> m.getName().equals(name))
-                            .collect(Collectors.toList()));
-
-                    // consider methods from superclasses and only default methods from interfaces :
-                    // not true, we should keep abstract as a valid candidate
-                    // abstract are removed in MethodResolutionLogic.isApplicable is necessary
-                    SymbolReference<ResolvedMethodDeclaration> res = MethodResolutionLogic.solveMethodInType(
-                            ancestorTypeDeclaration.get(), name, argumentsTypes, staticOnly);
-                    if (res.isSolved()) {
-                        candidateMethods.add(res.getCorrespondingDeclaration());
-                    }
-                }
-            }
-        }
+        // Begin by locating the methods this type declares or inherits.
+        List<ResolvedMethodDeclaration> candidateMethods =
+                MemberResolutionLogic.collectCandidateMembers(typeDeclaration, name, argumentsTypes, staticOnly);
 
         // If we haven't located any candidates that are declared on this type or its ancestors, consider the parent
         // context.
@@ -332,7 +258,14 @@ public class JavaParserTypeDeclarationAdapter {
             }
         }
 
-        return MethodResolutionLogic.findMostApplicable(candidateMethods, name, argumentsTypes, typeSolver);
+        // A call without a receiver is made from within the type: inherited methods are compared with the type
+        // arguments that its hierarchy supplies, its own type variables standing for themselves.
+        return MethodResolutionLogic.findMostApplicable(
+                candidateMethods,
+                name,
+                argumentsTypes,
+                typeSolver,
+                MemberResolutionLogic.parameterTypesSeenFrom(typeDeclaration));
     }
 
     public SymbolReference<ResolvedConstructorDeclaration> solveConstructor(List<ResolvedType> argumentsTypes) {

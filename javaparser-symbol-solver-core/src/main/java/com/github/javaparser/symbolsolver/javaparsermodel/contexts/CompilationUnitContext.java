@@ -28,15 +28,17 @@ import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.Name;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.resolution.TypeSolver;
-import com.github.javaparser.resolution.declarations.*;
+import com.github.javaparser.resolution.declarations.ResolvedFieldDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
-import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserClassDeclaration;
-import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserInterfaceDeclaration;
+import com.github.javaparser.symbolsolver.logic.MemberResolutionLogic;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
-import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -47,13 +49,6 @@ import java.util.stream.Collectors;
 public class CompilationUnitContext extends AbstractJavaParserContext<CompilationUnit> {
 
     private static final String DEFAULT_PACKAGE = "java.lang";
-
-    // Contains the names of static import declarations with asterisks that have
-    // already been resolved. The aim is to keep a history of name searches for the
-    // same resolution attempt in order to avoid a recursive issue leading to a
-    // stackoverflow exception. See issues 4450 & 2720
-    private static ThreadLocal<List<String>> resolvedStaticImport =
-            ThreadLocal.withInitial(() -> new ArrayList<String>());
 
     ///
     /// Static methods
@@ -73,7 +68,6 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
 
     @Override
     public SymbolReference<? extends ResolvedValueDeclaration> solveSymbol(String name) {
-
         // solve absolute references
         String itName = name;
         while (itName.contains(".")) {
@@ -91,19 +85,11 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
             if (importDecl.isStatic()) {
                 if (importDecl.isAsterisk()) {
                     String qName = importDecl.getNameAsString();
-                    // Try to resolve the name in from declarations imported with asterisks only if
-                    // they have not already been analysed, otherwise this can lead to an infinite
-                    // loop via circular dependencies.
-                    if (!isAlreadyResolved(qName)) {
-                        resolvedStaticImport.get().add(qName);
-                        ResolvedTypeDeclaration importedType = typeSolver.solveType(qName);
-
-                        SymbolReference<? extends ResolvedValueDeclaration> ref =
-                                new SymbolSolver(typeSolver).solveSymbolInType(importedType, name);
-                        if (ref.isSolved()) {
-                            resolvedStaticImport.remove(); // clear the search history
-                            return ref;
-                        }
+                    ResolvedTypeDeclaration importedType = typeSolver.solveType(qName);
+                    SymbolReference<? extends ResolvedValueDeclaration> ref =
+                            new SymbolSolver(typeSolver).solveSymbolInType(importedType, name);
+                    if (ref.isSolved()) {
+                        return ref;
                     }
                 } else {
                     String whole = importDecl.getNameAsString();
@@ -120,14 +106,7 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
             }
         }
 
-        // Clear of the search history because we don't want this context to be reused
-        // in another search.
-        resolvedStaticImport.remove();
         return SymbolReference.unsolved();
-    }
-
-    private boolean isAlreadyResolved(String qName) {
-        return resolvedStaticImport.get().contains(qName);
     }
 
     @Override
@@ -186,8 +165,8 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
 
         // Look in current package
         if (this.wrappedNode.getPackageDeclaration().isPresent()) {
-            String qName = this.wrappedNode.getPackageDeclaration().get().getNameAsString() + "." + name;
-            SymbolReference<ResolvedReferenceTypeDeclaration> ref = typeSolver.tryToSolveType(qName);
+            SymbolReference<ResolvedReferenceTypeDeclaration> ref = solveTypeInPackage(
+                    this.wrappedNode.getPackageDeclaration().get().getNameAsString(), name);
             if (ref != null && ref.isSolved()) {
                 return SymbolReference.adapt(ref, ResolvedTypeDeclaration.class);
             }
@@ -210,8 +189,8 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
         // look into asterisk imports on demand
         for (ImportDeclaration importDecl : wrappedNode.getImports()) {
             if (importDecl.isAsterisk()) {
-                String qName = importDecl.getNameAsString() + "." + name;
-                SymbolReference<ResolvedReferenceTypeDeclaration> ref = typeSolver.tryToSolveType(qName);
+                SymbolReference<ResolvedReferenceTypeDeclaration> ref =
+                        solveTypeInPackage(importDecl.getNameAsString(), name);
                 if (ref != null && ref.isSolved()) {
                     return SymbolReference.adapt(ref, ResolvedTypeDeclaration.class);
                 }
@@ -249,27 +228,33 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
     }
 
     /*
+     * Solves a name among the types of a package: the current one, or one imported on demand. A package
+     * only makes its types visible, not its subpackages (JLS 6.5.2, 7.5.2), so the first identifier of a
+     * composite name must denote a type of that package: "impl.A" never stands for "<package>.impl.A".
+     */
+    private SymbolReference<ResolvedReferenceTypeDeclaration> solveTypeInPackage(String packageName, String name) {
+        if (isCompositeName(name)) {
+            SymbolReference<ResolvedReferenceTypeDeclaration> outerMostRef =
+                    typeSolver.tryToSolveType(packageName + "." + name.substring(0, name.indexOf('.')));
+            if (outerMostRef == null || !outerMostRef.isSolved()) {
+                return SymbolReference.unsolved();
+            }
+        }
+        return typeSolver.tryToSolveType(packageName + "." + name);
+    }
+
+    /*
      * Look for member classes/interfaces of types in this compilation unit.
      */
     private SymbolReference<ResolvedTypeDeclaration> solveTypeFromOuterMostRef(String name) {
         SymbolReference<ResolvedTypeDeclaration> ref = null;
         String remaining = name.substring(name.indexOf(".") + 1);
         SymbolReference<ResolvedTypeDeclaration> outerMostRef = solveType(name.substring(0, name.indexOf(".")));
-        // Use context-based resolution (.getContext().solveType) instead of declaration-based
-        // resolution (.solveType) so that inherited nested types are found via ancestor checking.
-        // This is consistent with how solveExternalTypeFromOuterMostRef already works.
-        if (outerMostRef != null
-                && outerMostRef.isSolved()
-                && outerMostRef.getCorrespondingDeclaration() instanceof JavaParserClassDeclaration) {
-            ref = ((JavaParserClassDeclaration) outerMostRef.getCorrespondingDeclaration())
-                    .getContext()
-                    .solveType(remaining);
-        } else if (outerMostRef != null
-                && outerMostRef.isSolved()
-                && outerMostRef.getCorrespondingDeclaration() instanceof JavaParserInterfaceDeclaration) {
-            ref = ((JavaParserInterfaceDeclaration) outerMostRef.getCorrespondingDeclaration())
-                    .getContext()
-                    .solveType(remaining);
+        // Look for the remaining name among the members of that type: the nested types it declares and
+        // the ones it inherits. Asking its context instead would also reach the imports of the file it is
+        // declared in, and those are not members of it (JLS 7.5.1, 7.5.2, 7.5.3, 7.5.4).
+        if (outerMostRef != null && outerMostRef.isSolved()) {
+            ref = MemberResolutionLogic.solveTypeInMembers(outerMostRef.getCorrespondingDeclaration(), remaining);
         }
         return ref;
     }
@@ -281,18 +266,10 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
         SymbolReference<ResolvedTypeDeclaration> ref = null;
         SymbolReference<ResolvedReferenceTypeDeclaration> outerMostRef =
                 typeSolver.tryToSolveType(name.substring(0, name.indexOf(".")));
-        if (outerMostRef != null
-                && outerMostRef.isSolved()
-                && outerMostRef.getCorrespondingDeclaration() instanceof JavaParserClassDeclaration) {
-            ref = ((JavaParserClassDeclaration) outerMostRef.getCorrespondingDeclaration())
-                    .getContext()
-                    .solveType(name.substring(name.indexOf(".") + 1));
-        } else if (outerMostRef != null
-                && outerMostRef.isSolved()
-                && outerMostRef.getCorrespondingDeclaration() instanceof JavaParserInterfaceDeclaration) {
-            ref = ((JavaParserInterfaceDeclaration) outerMostRef.getCorrespondingDeclaration())
-                    .getContext()
-                    .solveType(name.substring(name.indexOf(".") + 1));
+        // Members only, for the same reason as in solveTypeFromOuterMostRef.
+        if (outerMostRef != null && outerMostRef.isSolved()) {
+            ref = MemberResolutionLogic.solveTypeInMembers(
+                    outerMostRef.getCorrespondingDeclaration(), name.substring(name.indexOf(".") + 1));
         }
         return ref;
     }

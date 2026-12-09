@@ -54,6 +54,7 @@ import com.github.javaparser.resolution.promotion.ConditionalExprHandler;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.ResolvedVoidType;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.promotion.ConditionalExprResolver;
@@ -63,6 +64,7 @@ import com.github.javaparser.utils.Log;
 import com.github.javaparser.utils.Pair;
 import com.google.common.collect.ImmutableList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -195,7 +197,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         ResolvedType thenExpr = node.getThenExpr().accept(this, solveLambdas);
         ResolvedType elseExpr = node.getElseExpr().accept(this, solveLambdas);
 
-        ConditionalExprHandler rce = ConditionalExprResolver.getConditionExprHandler(thenExpr, elseExpr);
+        ConditionalExprHandler rce = ConditionalExprResolver.getConditionExprHandler(thenExpr, elseExpr, typeSolver);
         try {
             return rce.resolveType();
         } catch (UnsupportedOperationException e) {
@@ -317,7 +319,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(DoubleLiteralExpr node, Boolean solveLambdas) {
-        if (node.getValue().toLowerCase().endsWith("f")) {
+        if (node.getValue().toLowerCase(Locale.ROOT).endsWith("f")) {
             return ResolvedPrimitiveType.FLOAT;
         }
         return ResolvedPrimitiveType.DOUBLE;
@@ -357,29 +359,38 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     @Override
     public ResolvedType visit(TypeExpr node, Boolean solveLambdas) {
         Log.trace("getType on type expr %s", () -> node);
-        if (!(node.getType() instanceof ClassOrInterfaceType)) {
+        if (node.getType() instanceof ClassOrInterfaceType) {
+            ClassOrInterfaceType classOrInterfaceType = (ClassOrInterfaceType) node.getType();
+            String nameWithScope = classOrInterfaceType.getNameWithScope();
+
+            // JLS 15.13 - ReferenceType :: [TypeArguments] Identifier
+            SymbolReference<ResolvedTypeDeclaration> typeDeclarationSymbolReference = JavaParserFactory.getContext(
+                            classOrInterfaceType, typeSolver)
+                    .solveType(nameWithScope);
+            if (typeDeclarationSymbolReference.isSolved()) {
+                ResolvedTypeDeclaration solvedDeclaration =
+                        typeDeclarationSymbolReference.getCorrespondingDeclaration();
+                if (solvedDeclaration.isTypeParameter()) {
+                    // JLS 15.13 - ReferenceType may be a TypeVariable, e.g. T::compareTo
+                    return new ResolvedTypeVariable(solvedDeclaration.asTypeParameter());
+                }
+                return new ReferenceTypeImpl(solvedDeclaration.asReferenceType());
+            }
+
+            // JLS 15.13 - ExpressionName :: [TypeArguments] Identifier
+            Optional<Value> value = createSolver().solveSymbolAsValue(nameWithScope, node);
+            if (value.isPresent()) {
+                return value.get().getType();
+            }
+
+            throw new UnsolvedSymbolException(
+                    "Solving " + node, classOrInterfaceType.getName().getId());
+        } else if (node.getType().isArrayType()) {
+            // JLS 15.13 - ArrayType :: new, and ReferenceType :: Identifier with an array type (e.g. int[]::clone)
+            return facade.convertToUsage(node.getType(), JavaParserFactory.getContext(node, typeSolver));
+        } else {
             throw new UnsupportedOperationException(node.getType().getClass().getCanonicalName());
         }
-
-        ClassOrInterfaceType classOrInterfaceType = (ClassOrInterfaceType) node.getType();
-        String nameWithScope = classOrInterfaceType.getNameWithScope();
-
-        // JLS 15.13 - ReferenceType :: [TypeArguments] Identifier
-        SymbolReference<ResolvedTypeDeclaration> typeDeclarationSymbolReference =
-                JavaParserFactory.getContext(classOrInterfaceType, typeSolver).solveType(nameWithScope);
-        if (typeDeclarationSymbolReference.isSolved()) {
-            return new ReferenceTypeImpl(
-                    typeDeclarationSymbolReference.getCorrespondingDeclaration().asReferenceType());
-        }
-
-        // JLS 15.13 - ExpressionName :: [TypeArguments] Identifier
-        Optional<Value> value = createSolver().solveSymbolAsValue(nameWithScope, node);
-        if (value.isPresent()) {
-            return value.get().getType();
-        }
-
-        throw new UnsolvedSymbolException(
-                "Solving " + node, classOrInterfaceType.getName().getId());
     }
 
     @Override
@@ -467,7 +478,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                 .map(type -> type.isPrimitive() ? TypeHelper.toBoxedType(type.asPrimitive(), typeSolver) : type)
                 .collect(Collectors.toSet());
 
-        return LeastUpperBoundLogic.of().lub(boxedTypes);
+        return LeastUpperBoundLogic.of(typeSolver).lub(boxedTypes);
     }
 
     /**
@@ -736,7 +747,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                                     .map(e -> facade.getType(e))
                                     .orElse(ResolvedVoidType.INSTANCE))
                             .collect(Collectors.toSet());
-                    actualType = LeastUpperBoundLogic.of().lub(resolvedTypes);
+                    actualType = LeastUpperBoundLogic.of(typeSolver).lub(resolvedTypes);
 
                 } else {
                     actualType = ResolvedVoidType.INSTANCE;
@@ -861,7 +872,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                     // constructors are not returned by getAllMethods(). Skipping is safe: a constructor
                     // always returns the constructed type, which equals the functional interface's
                     // return type — the inference pair (formal, actual) would carry no new information.
-                    if (!"new".equals(node.getIdentifier())) {
+                    if (!node.isConstructorReference()) {
                         ResolvedType actualType = facade.toMethodUsage(node, functionalMethod.getParamTypes())
                                 .returnType();
                         ResolvedType formalType = functionalMethod.returnType();

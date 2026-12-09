@@ -42,6 +42,9 @@ class NoCommentEqualsVisitorTest {
 
     private final JavaParserAdapter parser = StaticJavaParser.newParserAdapter();
 
+    private final JavaParserAdapter java16Parser = StaticJavaParser.newParserAdapter(
+            new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_16));
+
     @Test
     void testEquals() {
         CompilationUnit p1 = parser.parse("class X { }");
@@ -106,5 +109,17 @@ class NoCommentEqualsVisitorTest {
         assertTrue(
                 NoCommentEqualsVisitor.equals(p1, p2),
                 "Two compilation units differing only in /// markdown comment content should be equal");
+    @Test
+    void testEqualsWithLocalEnumDeclarationIgnoringComments() {
+        CompilationUnit p1 = java16Parser.parse("class X { void m() { /* a */ enum E { A, B } } }");
+        CompilationUnit p2 = java16Parser.parse("class X { void m() { /* b */ enum E { A, B } } }");
+        assertTrue(NoCommentEqualsVisitor.equals(p1, p2));
+    }
+
+    @Test
+    void testNotEqualsWithDifferentLocalEnumDeclaration() {
+        CompilationUnit p1 = java16Parser.parse("class X { void m() { enum E { A } } }");
+        CompilationUnit p2 = java16Parser.parse("class X { void m() { enum E { B } } }");
+        assertFalse(NoCommentEqualsVisitor.equals(p1, p2));
     }
 }

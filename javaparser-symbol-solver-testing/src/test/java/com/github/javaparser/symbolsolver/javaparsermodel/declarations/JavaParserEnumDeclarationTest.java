@@ -54,7 +54,6 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 class JavaParserEnumDeclarationTest extends AbstractTypeDeclarationTest
@@ -988,9 +987,13 @@ class JavaParserEnumDeclarationTest extends AbstractTypeDeclarationTest
                 "java.lang.Object.wait(long)",
                 "java.lang.Object.wait(long, int)"));
 
-        // Temporary workaround to allow tests to pass on JDK14
-        if (TestJdk.getCurrentHostJdk().getMajorVersion() >= 14) {
+        // Object.registerNatives() is absent on JREs that dropped it
+        if (!hasRegisterNatives()) {
             expected.remove("java.lang.Object.registerNatives()");
+        }
+        // Object.wait0(long) is present on JREs that split wait(long)
+        if (hasWait0()) {
+            expected.add("java.lang.Object.wait0(long)");
         }
 
         assertThat(signatures, containsInAnyOrder(expected.toArray()));
@@ -1253,14 +1256,5 @@ class JavaParserEnumDeclarationTest extends AbstractTypeDeclarationTest
     @Override
     public boolean isFunctionalInterface(AbstractTypeDeclaration typeDeclaration) {
         return false;
-    }
-
-    @Disabled(
-            value = "This test was disable in this class due to a bug reported at https://github"
-                    + ".com/javaparser/javaparser/issues/3061. It should be renabled when the issue is fixed.")
-    @Test
-    @Override
-    public void containerTypeCantBeNull() {
-        super.containerTypeCantBeNull();
     }
 }

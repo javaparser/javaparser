@@ -26,7 +26,6 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.CompilationUnit;
@@ -55,7 +54,6 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 class JavaParserInterfaceDeclarationTest extends AbstractTypeDeclarationTest {
@@ -1037,9 +1035,13 @@ class JavaParserInterfaceDeclarationTest extends AbstractTypeDeclarationTest {
                 "java.lang.Object.wait(long)",
                 "java.lang.Object.wait(long, int)"));
 
-        // Temporary workaround to allow tests to pass on JDK14
-        if (TestJdk.getCurrentHostJdk().getMajorVersion() >= 14) {
+        // Object.registerNatives() is absent on JREs that dropped it
+        if (!hasRegisterNatives()) {
             expected.remove("java.lang.Object.registerNatives()");
+        }
+        // Object.wait0(long) is present on JREs that split wait(long)
+        if (hasWait0()) {
+            expected.add("java.lang.Object.wait0(long)");
         }
 
         assertThat(signatures, containsInAnyOrder(expected.toArray()));
@@ -1215,22 +1217,18 @@ class JavaParserInterfaceDeclarationTest extends AbstractTypeDeclarationTest {
 
     @Test
     void issue1528() {
-        try {
-            TypeSolver typeSolver = new ReflectionTypeSolver();
-            StaticJavaParser.getConfiguration().setSymbolResolver(new JavaSymbolSolver(typeSolver));
-            JavaParserFacade javaParserFacade = JavaParserFacade.get(typeSolver);
-            CompilationUnit compilationUnit = StaticJavaParser.parse("public interface Foo extends Comparable { }");
-            ClassOrInterfaceDeclaration foo = (ClassOrInterfaceDeclaration) compilationUnit.getType(0);
-            ResolvedInterfaceDeclaration interfaceDeclaration =
-                    javaParserFacade.getTypeDeclaration(foo).asInterface();
+        TypeSolver typeSolver = new ReflectionTypeSolver();
+        StaticJavaParser.getConfiguration().setSymbolResolver(new JavaSymbolSolver(typeSolver));
+        JavaParserFacade javaParserFacade = JavaParserFacade.get(typeSolver);
+        CompilationUnit compilationUnit = StaticJavaParser.parse("public interface Foo extends Comparable { }");
+        ClassOrInterfaceDeclaration foo = (ClassOrInterfaceDeclaration) compilationUnit.getType(0);
+        ResolvedInterfaceDeclaration interfaceDeclaration =
+                javaParserFacade.getTypeDeclaration(foo).asInterface();
 
-            ResolvedReferenceType extendedInterface =
-                    interfaceDeclaration.getAllInterfacesExtended().get(0);
+        ResolvedReferenceType extendedInterface =
+                interfaceDeclaration.getAllInterfacesExtended().get(0);
 
-            assertEquals("java.lang.Comparable", extendedInterface.getQualifiedName());
-        } finally {
-            StaticJavaParser.setConfiguration(new ParserConfiguration());
-        }
+        assertEquals("java.lang.Comparable", extendedInterface.getQualifiedName());
     }
 
     @Override
@@ -1250,14 +1248,5 @@ class JavaParserInterfaceDeclarationTest extends AbstractTypeDeclarationTest {
     @Override
     public boolean isFunctionalInterface(AbstractTypeDeclaration typeDeclaration) {
         return false;
-    }
-
-    @Disabled(
-            value = "This test was disable in this class due to a bug reported at https://github"
-                    + ".com/javaparser/javaparser/issues/3061. It should be renabled when the issue is fixed.")
-    @Test
-    @Override
-    public void containerTypeCantBeNull() {
-        super.containerTypeCantBeNull();
     }
 }

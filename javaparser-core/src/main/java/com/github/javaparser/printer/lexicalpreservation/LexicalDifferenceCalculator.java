@@ -69,6 +69,28 @@ class LexicalDifferenceCalculator {
             elements.removeIf(el -> el instanceof CsmIndent || el instanceof CsmUnindent);
         }
 
+        /**
+         * Returns a copy of this model in which the elements of every {@link CsmMix} are expanded in place.
+         * <p>
+         * A mix only matters when two models are compared, to detect reshuffled annotations and modifiers
+         * (see {@link DifferenceElementCalculator}). Printing a new node does not need it.
+         */
+        CalculatedSyntaxModel flatten() {
+            List<CsmElement> flattened = new ArrayList<>(elements.size());
+            flattenInto(elements, flattened);
+            return new CalculatedSyntaxModel(flattened);
+        }
+
+        private static void flattenInto(List<CsmElement> source, List<CsmElement> target) {
+            for (CsmElement element : source) {
+                if (element instanceof CsmMix) {
+                    flattenInto(((CsmMix) element).getElements(), target);
+                } else {
+                    target.add(element);
+                }
+            }
+        }
+
         public int hashCode() {
             return elements.hashCode();
         }
@@ -299,6 +321,18 @@ class LexicalDifferenceCalculator {
             } else {
                 calculatedSyntaxModelForNode(csmConditional.getElseElement(), node, elements, change);
             }
+        } else if (csm instanceof CsmArrayBrackets) {
+            // The brackets are derived from the type (or the origin) the node has once the change is applied
+            CsmArrayBrackets csmArrayBrackets = (CsmArrayBrackets) csm;
+            if (csmArrayBrackets.isNameSide()) {
+                int levels = CsmArrayBrackets.nameSideLevels(node, change.getValue(ObservableProperty.TYPE, node));
+                for (int i = 0; i < levels; i++) {
+                    elements.add(new CsmToken(GeneratedJavaParserConstants.LBRACKET));
+                    elements.add(new CsmToken(GeneratedJavaParserConstants.RBRACKET));
+                }
+            } else if (CsmArrayBrackets.isTypeSide(change.getValue(ObservableProperty.ORIGIN, node))) {
+                calculatedSyntaxModelForNode(csmArrayBrackets.getTypeSideBrackets(), node, elements, change);
+            }
         } else if (csm instanceof CsmIndent) {
             elements.add(csm);
         } else if (csm instanceof CsmUnindent) {
@@ -360,36 +394,22 @@ class LexicalDifferenceCalculator {
         }
     }
 
+    /**
+     * The token that spells out the given modifier.
+     * <p>
+     * The mapping is derived from {@link Modifier.Keyword#asString()} rather than hand-written, so a
+     * keyword added to the language cannot be forgotten here. It was: {@code default}, {@code sealed}
+     * and {@code non-sealed} all threw {@link UnsupportedOperationException}.
+     */
     public static int toToken(Modifier modifier) {
-        switch (modifier.getKeyword()) {
-            case PUBLIC:
-                return GeneratedJavaParserConstants.PUBLIC;
-            case PRIVATE:
-                return GeneratedJavaParserConstants.PRIVATE;
-            case PROTECTED:
-                return GeneratedJavaParserConstants.PROTECTED;
-            case STATIC:
-                return GeneratedJavaParserConstants.STATIC;
-            case FINAL:
-                return GeneratedJavaParserConstants.FINAL;
-            case ABSTRACT:
-                return GeneratedJavaParserConstants.ABSTRACT;
-            case TRANSIENT:
-                return GeneratedJavaParserConstants.TRANSIENT;
-            case SYNCHRONIZED:
-                return GeneratedJavaParserConstants.SYNCHRONIZED;
-            case VOLATILE:
-                return GeneratedJavaParserConstants.VOLATILE;
-            case NATIVE:
-                return GeneratedJavaParserConstants.NATIVE;
-            case STRICTFP:
-                return GeneratedJavaParserConstants.STRICTFP;
-            case TRANSITIVE:
-                return GeneratedJavaParserConstants.TRANSITIVE;
-            default:
-                throw new UnsupportedOperationException(
-                        "Not supported keyword" + modifier.getKeyword().name());
+        String expectedImage = "\"" + modifier.getKeyword().asString() + "\"";
+        for (int i = 0; i < GeneratedJavaParserConstants.tokenImage.length; i++) {
+            if (GeneratedJavaParserConstants.tokenImage[i].equals(expectedImage)) {
+                return i;
+            }
         }
+        throw new UnsupportedOperationException(
+                "Not supported keyword " + modifier.getKeyword().name());
     }
 
     // /
