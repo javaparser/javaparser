@@ -48,6 +48,7 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.FieldAccessContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.MethodReferenceExprContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserEnumDeclaration;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
@@ -558,10 +559,7 @@ public class JavaParserFacade {
         if (type.isArray()) {
             Set<MethodUsage> arrayMethods = new LinkedHashSet<>();
             for (MethodUsage method : methods) {
-                arrayMethods.add(
-                        method.getName().equals("clone") && method.getNoParams() == 0
-                                ? method.replaceReturnType(type)
-                                : method);
+                arrayMethods.add(ArrayCloneMethodDeclaration.forReceiver(method, type));
             }
             return arrayMethods;
         }
