@@ -26,6 +26,7 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclar
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.*;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -38,12 +39,19 @@ public class InferenceContext {
 
     private TypeSolver typeSolver;
 
+    private final Function<Set<ResolvedType>, ResolvedType> leastUpperBound;
+
     private List<InferenceVariableType> inferenceVariableTypes = new ArrayList<>();
 
     private Map<String, InferenceVariableType> inferenceVariableTypeMap = new HashMap<>();
 
     public InferenceContext(TypeSolver typeSolver) {
+        this(typeSolver, null);
+    }
+
+    public InferenceContext(TypeSolver typeSolver, Function<Set<ResolvedType>, ResolvedType> leastUpperBound) {
         this.typeSolver = typeSolver;
+        this.leastUpperBound = leastUpperBound;
     }
 
     private InferenceVariableType inferenceVariableTypeForTp(ResolvedTypeParameterDeclaration tp) {
@@ -54,7 +62,7 @@ public class InferenceContext {
         String key = tp.getQualifiedName();
         if (!inferenceVariableTypeMap.containsKey(key)) {
             InferenceVariableType inferenceVariableType =
-                    new InferenceVariableType(nextInferenceVariableId++, typeSolver);
+                    new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
             inferenceVariableTypes.add(inferenceVariableType);
             inferenceVariableType.setCorrespondingTp(tp);
             inferenceVariableTypeMap.put(key, inferenceVariableType);
