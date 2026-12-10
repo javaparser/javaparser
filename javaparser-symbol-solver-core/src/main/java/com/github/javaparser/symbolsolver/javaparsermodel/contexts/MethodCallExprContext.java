@@ -49,6 +49,7 @@ import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.*;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
 import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import com.github.javaparser.utils.Pair;
 import java.util.*;
@@ -224,7 +225,10 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             // The declarations of an interface look up the methods of Object too, the protected ones included
             if (res.isSolved()
                     && JavaParserFacade.isMemberOfReceivers(res.getCorrespondingDeclaration(), receiverTypes)) {
-                return res;
+                // On an array, Object.clone() stands for the clone() method of the array type (JLS 10.7)
+                return SymbolReference.solved(ArrayCloneMethodDeclaration.forReceiver(
+                        res.getCorrespondingDeclaration(), () -> JavaParserFacade.get(typeSolver)
+                                .getType(wrappedNode.getScope().get())));
             }
         }
 
@@ -836,16 +840,14 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             return solveMethodAsUsage(constraintType.getBound(), name, argumentsTypes, invokationContext);
         }
         if (type instanceof ResolvedArrayType) {
-            // An array inherits methods from Object not from it's component type, except clone(), which returns the
-            // array type (JLS 10.7)
+            // An array inherits methods from Object not from it's component type, except clone(), which is the
+            // array type's own (JLS 10.7)
             return solveMethodAsUsage(
                             new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()),
                             name,
                             argumentsTypes,
                             invokationContext)
-                    .map(method -> method.getName().equals("clone") && method.getNoParams() == 0
-                            ? method.replaceReturnType(type)
-                            : method);
+                    .map(method -> ArrayCloneMethodDeclaration.forReceiver(method, type));
         }
         if (type instanceof ResolvedUnionType) {
             Optional<ResolvedReferenceType> commonAncestor = type.asUnionType().getCommonAncestor();

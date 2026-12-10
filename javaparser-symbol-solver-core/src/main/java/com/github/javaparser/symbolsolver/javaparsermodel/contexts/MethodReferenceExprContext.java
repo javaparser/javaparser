@@ -46,6 +46,7 @@ import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
 import java.util.*;
 
 public class MethodReferenceExprContext extends ExpressionContext<MethodReferenceExpr> {
@@ -82,18 +83,28 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
             if (firstResAttempt.isSolved()
                     && JavaParserFacade.isMemberOfReceivers(
                             firstResAttempt.getCorrespondingDeclaration(), receiverTypes)) {
-                return firstResAttempt;
+                return toMemberOfScope(firstResAttempt);
             }
             SymbolReference<ResolvedMethodDeclaration> secondResAttempt =
                     MethodResolutionLogic.solveMethodInType(rrtd, name, Collections.emptyList(), false);
             if (secondResAttempt.isSolved()
                     && JavaParserFacade.isMemberOfReceivers(
                             secondResAttempt.getCorrespondingDeclaration(), receiverTypes)) {
-                return secondResAttempt;
+                return toMemberOfScope(secondResAttempt);
             }
         }
 
         return SymbolReference.unsolved();
+    }
+
+    /**
+     * On an array, {@code Object.clone()} stands for the clone() method of the array type (JLS 10.7).
+     */
+    private SymbolReference<ResolvedMethodDeclaration> toMemberOfScope(
+            SymbolReference<ResolvedMethodDeclaration> solved) {
+        return SymbolReference.solved(ArrayCloneMethodDeclaration.forReceiver(
+                solved.getCorrespondingDeclaration(),
+                () -> JavaParserFacade.get(typeSolver).getType(wrappedNode.getScope())));
     }
 
     /**
