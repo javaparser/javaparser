@@ -49,6 +49,7 @@ import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.*;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
 import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import com.github.javaparser.utils.Pair;
 import java.util.*;
@@ -141,10 +142,18 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         }
 
         Optional<MethodUsage> ref = solveMethodAsUsage(typeOfScope, name, argumentsTypes, this);
+        // The declarations of an interface look up the methods of Object too, the protected ones included
+        if (ref.isPresent()
+                && !JavaParserFacade.isMemberOfReceivers(
+                        ref.get().getDeclaration(),
+                        JavaParserFacade.get(typeSolver).findReceiverTypes(typeOfScope))) {
+            ref = Optional.empty();
+        }
         if (!ref.isPresent() && !wrappedNode.hasScope()) {
             // A call without a receiver is a lexical lookup, so when the type it is written in has no such
             // member the enclosing scopes still apply -- including that file's static imports. See
-            // solveMethod for why this starts at the enclosing type rather than at the parent context.
+            // solveMethod for why this starts at the enclosing type rather than at the parent context, and for
+            // why an unqualified clone() in an interface still resolves here.
             ref = JavaParserFactory.getContext(enclosingTypeOf(wrappedNode), typeSolver)
                     .solveMethodAsUsage(name, argumentsTypes);
         }
@@ -196,6 +205,9 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         // type it is written in, it can reach the enclosing types and that file's static imports. Start it
         // at the enclosing type, whose context searches exactly those, rather than at the parent context:
         // the expressions a call is nested in resolve calls of their own and do not relay such a lookup.
+        // Limitation: the protected methods of Object are not filtered out of this lookup, so an unqualified
+        // clone() in an interface resolves to Object.clone(), while this.clone() does not (JLS 9.2). The
+        // enclosing type's context falls back to Object for an interface (JavaParserTypeDeclarationAdapter).
         if (!wrappedNode.hasScope()) {
             return JavaParserFactory.getContext(enclosingTypeOf(wrappedNode), typeSolver)
                     .solveMethod(name, argumentsTypes, staticOnly);
@@ -207,19 +219,16 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         // Javassist (a JDK or library class) is still resolved on its declared signatures.
         Collection<ResolvedReferenceType> receiverTypes = findReceiverTypes(wrappedNode.getScope());
 
-        if (receiverTypes.isEmpty()) {
-            // if the bounds of a type parameter are empty, then the bound is implicitly "extends Object"
-            // we don't make this _ex_plicit in the data representation because that would affect codegen
-            // and make everything generate like <T extends Object> instead of <T>
-            // https://github.com/javaparser/javaparser/issues/2044
-            receiverTypes = Collections.singleton(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
-        }
-
         for (ResolvedReferenceType receiverType : receiverTypes) {
             SymbolReference<ResolvedMethodDeclaration> res =
                     MethodResolutionLogic.solveMethodInType(receiverType, name, argumentsTypes, false);
-            if (res.isSolved()) {
-                return res;
+            // The declarations of an interface look up the methods of Object too, the protected ones included
+            if (res.isSolved()
+                    && JavaParserFacade.isMemberOfReceivers(res.getCorrespondingDeclaration(), receiverTypes)) {
+                // On an array, Object.clone() stands for the clone() method of the array type (JLS 10.7)
+                return SymbolReference.solved(ArrayCloneMethodDeclaration.forReceiver(
+                        res.getCorrespondingDeclaration(), () -> JavaParserFacade.get(typeSolver)
+                                .getType(wrappedNode.getScope().get())));
             }
         }
 
@@ -713,22 +722,57 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             // extends classY<Integer>"
             if (actualType.isReferenceType()
                     && actualType.asReferenceType().typeParametersValues().size() > 0) {
-                int i = 0;
-                for (ResolvedType tp : expectedType.asReferenceType().typeParametersValues()) {
+                // Type arguments only correspond position by position on the same generic type: a
+                // subtype such as "class Sub<X> extends HashMap<String, X>" is first viewed as its
+                // HashMap<String, X> ancestor.
+                Optional<ResolvedReferenceType> actualAsExpected = asAncestor(
+                        actualType.asReferenceType(),
+                        expectedType.asReferenceType().getQualifiedName());
+                List<ResolvedType> expectedTypeArguments =
+                        expectedType.asReferenceType().typeParametersValues();
+                List<ResolvedType> actualTypeArguments = actualAsExpected
+                        .map(ResolvedReferenceType::typeParametersValues)
+                        .orElse(Collections.emptyList());
+                // no such ancestor, or a raw one as in "class Sub<X> extends HashMap"
+                if (actualTypeArguments.size() != expectedTypeArguments.size()) {
+                    return;
+                }
+                for (int i = 0; i < expectedTypeArguments.size(); i++) {
                     matchTypeParameters(
-                            tp,
-                            actualType.asReferenceType().typeParametersValues().get(i),
-                            matchedTypeParameters);
-                    i++;
+                            expectedTypeArguments.get(i), actualTypeArguments.get(i), matchedTypeParameters);
                 }
             }
         } else if (expectedType.isPrimitive()) {
             // nothing to do
         } else if (expectedType.isWildcard()) {
-            // nothing to do
+            // A type argument S matched against "? extends B" means S <: B, so the type variables
+            // of B can be inferred from S (e.g. Supplier<Mono<String>> against
+            // Supplier<? extends Mono<? extends T>> gives T = String, issue #4831).
+            if (expectedType.asWildcard().isExtends()) {
+                ResolvedType actualBound = actualType;
+                if (actualType.isWildcard()) {
+                    if (!actualType.asWildcard().isExtends()) {
+                        return;
+                    }
+                    actualBound = actualType.asWildcard().getBoundedType();
+                }
+                matchTypeParameters(expectedType.asWildcard().getBoundedType(), actualBound, matchedTypeParameters);
+            }
         } else {
             throw new UnsupportedOperationException(expectedType.getClass().getCanonicalName());
         }
+    }
+
+    /*
+     * Returns the given type, or its ancestor, whose qualified name is the given one.
+     */
+    private Optional<ResolvedReferenceType> asAncestor(ResolvedReferenceType type, String qualifiedName) {
+        if (type.getQualifiedName().equals(qualifiedName)) {
+            return Optional.of(type);
+        }
+        return type.getAllAncestors().stream()
+                .filter(ancestor -> ancestor.getQualifiedName().equals(qualifiedName))
+                .findFirst();
     }
 
     private Optional<MethodUsage> solveMethodAsUsage(
@@ -746,10 +790,19 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             ;
         }
 
+        Collection<ResolvedReferenceType> receiverTypes = null;
         for (ResolvedTypeParameterDeclaration.Bound bound : bounds) {
             Optional<MethodUsage> methodUsage =
                     solveMethodAsUsage(bound.getType(), name, argumentsTypes, invokationContext);
-            if (methodUsage.isPresent()) {
+            if (!methodUsage.isPresent()) {
+                continue;
+            }
+            // An interface bound finds the protected methods of Object too, which are not members of a type
+            // variable bounded by interfaces only: try the next bound, e.g. I in <T extends Runnable & I>.
+            if (receiverTypes == null) {
+                receiverTypes = JavaParserFacade.get(typeSolver).findReceiverTypes(tp);
+            }
+            if (JavaParserFacade.isMemberOfReceivers(methodUsage.get().getDeclaration(), receiverTypes)) {
                 return methodUsage;
             }
         }
@@ -787,12 +840,14 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             return solveMethodAsUsage(constraintType.getBound(), name, argumentsTypes, invokationContext);
         }
         if (type instanceof ResolvedArrayType) {
-            // An array inherits methods from Object not from it's component type
+            // An array inherits methods from Object not from it's component type, except clone(), which is the
+            // array type's own (JLS 10.7)
             return solveMethodAsUsage(
-                    new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()),
-                    name,
-                    argumentsTypes,
-                    invokationContext);
+                            new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()),
+                            name,
+                            argumentsTypes,
+                            invokationContext)
+                    .map(method -> ArrayCloneMethodDeclaration.forReceiver(method, type));
         }
         if (type instanceof ResolvedUnionType) {
             Optional<ResolvedReferenceType> commonAncestor = type.asUnionType().getCommonAncestor();

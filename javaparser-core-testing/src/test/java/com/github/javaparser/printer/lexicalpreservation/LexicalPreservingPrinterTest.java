@@ -28,7 +28,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.TokenRange;
 import com.github.javaparser.ast.*;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.comments.LineComment;
@@ -1918,5 +1920,131 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         cu.getClassByName("Foo").get().addField(PrimitiveType.intType(), "foo");
         String printed = LexicalPreservingPrinter.print(cu);
         assertTrue(printed.contains("int foo"), "Type keyword 'int' missing — got: " + printed);
+    }
+
+    @Test
+    void recoveredMethodBodyRoundTripsSourceAndExcludesParameters() {
+        String code = "class A { void before() {} int size(int count) /* keep */ "
+                + "-> new Runnable() { public void run() { a(); } }; void after() {} }";
+        ParseResult<CompilationUnit> result = new JavaParser().parse(code);
+        CompilationUnit parsed = result.getResult().get();
+        LexicalPreservingPrinter.setup(parsed);
+
+        assertEquals(code, LexicalPreservingPrinter.print(parsed));
+
+        MethodDeclaration size =
+                parsed.getClassByName("A").get().getMethodsByName("size").get(0);
+        TokenRange bodyRange = size.getBody().get().getTokenRange().get();
+        String bodyText = bodyRange.toString();
+        int innerSemicolon = bodyText.indexOf("a();");
+        assertEquals("->", bodyRange.getBegin().getText());
+        assertFalse(bodyRange.getBegin().getCategory().isWhitespaceOrComment());
+        assertTrue(size.getParameter(0)
+                .getEnd()
+                .get()
+                .isBefore(bodyRange.getBegin().getRange().get().begin));
+        assertTrue(innerSemicolon >= 0);
+        assertTrue(bodyText.indexOf('}', innerSemicolon) > innerSemicolon);
+        assertTrue(bodyText.trim().endsWith(";"));
+
+        size.setName("length");
+        assertEquals(code.replace("int size(", "int length("), LexicalPreservingPrinter.print(parsed));
+    }
+
+    @Test
+    void methodHeaderClosedByBraceRoundTrips() {
+        String code = "class A { int m() }";
+        ParseResult<CompilationUnit> result = new JavaParser().parse(code);
+        CompilationUnit parsed = result.getResult().get();
+        assertEquals(Node.Parsedness.UNPARSABLE, parsed.getParsed());
+        assertTrue(result.getProblems().get(0).getLocation().isPresent());
+        LexicalPreservingPrinter.setup(parsed);
+        assertEquals(code, LexicalPreservingPrinter.print(parsed));
+    }
+
+    // issue 5174: an added member that carries an annotation is printed at column zero, because the
+    // elements of the CsmMix holding the annotation and the modifiers were interpreted one at a
+    // time and the indentation pending after the annotation was lost.
+    @Test
+    void issue5174_addedAnnotatedMemberKeepsIndentation() {
+        considerCode("class Foo {\n\n    void existing() {\n    }\n}\n");
+        MethodDeclaration added = new MethodDeclaration();
+        added.setName("added");
+        added.setType("void");
+        added.addModifier(Modifier.Keyword.PUBLIC);
+        added.addMarkerAnnotation("Deprecated");
+        added.setBody(new BlockStmt());
+        cu.getClassByName("Foo").get().addMember(added);
+
+        assertEqualsStringIgnoringEol(
+                String.join(
+                        "\n",
+                        "class Foo {",
+                        "",
+                        "    void existing() {",
+                        "    }",
+                        // The blank line in front of the new member keeps the indentation of the type.
+                        "    ",
+                        "    @Deprecated",
+                        "    public void added() {",
+                        "    }",
+                        "}",
+                        ""),
+                LexicalPreservingPrinter.print(cu));
+    }
+
+    // Same cause: the prologue of interpret ran once per element of the mix, so the comment of an
+    // added member was inserted once per element instead of once.
+    @Test
+    void issue5174_addedMemberWithCommentKeepsTheCommentOnce() {
+        considerCode("class Foo {\n\n    void existing() {\n    }\n}\n");
+        MethodDeclaration added = new MethodDeclaration();
+        added.setName("added");
+        added.setType("void");
+        added.setBody(new BlockStmt());
+        added.addModifier(Modifier.Keyword.PUBLIC);
+        added.setComment(new LineComment(" hello"));
+        cu.getClassByName("Foo").get().addMember(added);
+
+        assertEqualsStringIgnoringEol(
+                String.join(
+                        "\n",
+                        "class Foo {",
+                        "",
+                        "    void existing() {",
+                        "    }",
+                        // The blank line in front of the new member keeps the indentation of the type.
+                        "    ",
+                        "    // hello",
+                        "    public void added() {",
+                        "    }",
+                        "}",
+                        ""),
+                LexicalPreservingPrinter.print(cu));
+    }
+
+    // A field declaration also goes through a mix, so an annotated field is affected as well.
+    @Test
+    void issue5174_addedAnnotatedFieldKeepsIndentation() {
+        considerCode("class Foo {\n\n    void existing() {\n    }\n}\n");
+        FieldDeclaration added = new FieldDeclaration();
+        added.addModifier(Modifier.Keyword.PRIVATE);
+        added.addMarkerAnnotation("Deprecated");
+        added.addVariable(new VariableDeclarator(PrimitiveType.intType(), "added"));
+        cu.getClassByName("Foo").get().addMember(added);
+
+        assertEqualsStringIgnoringEol(
+                String.join(
+                        "\n",
+                        "class Foo {",
+                        "",
+                        "    void existing() {",
+                        "    }",
+                        "    ",
+                        "    @Deprecated",
+                        "    private int added;",
+                        "}",
+                        ""),
+                LexicalPreservingPrinter.print(cu));
     }
 }

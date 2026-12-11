@@ -27,6 +27,8 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
+import com.github.javaparser.ast.nodeTypes.NodeWithExtends;
+import com.github.javaparser.ast.nodeTypes.NodeWithImplements;
 import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.resolution.Context;
@@ -161,16 +163,28 @@ public class JavaParserFactory {
             }
         }
         final Node parentNode = demandParentNode(node);
-        if (node instanceof ClassOrInterfaceType && parentNode instanceof ClassOrInterfaceDeclaration) {
-            ClassOrInterfaceDeclaration parentDeclaration = (ClassOrInterfaceDeclaration) parentNode;
-            if (parentDeclaration.getImplementedTypes().contains(node)
-                    || parentDeclaration.getExtendedTypes().contains(node)) {
-                // When resolving names in implements and extends the body of the declaration
-                // should not be searched so use limited context.
-                return new ClassOrInterfaceDeclarationExtendsContext(parentDeclaration, typeSolver);
-            }
+        if (node instanceof ClassOrInterfaceType && isInExtendsImplementsOrPermitsClause(node, parentNode)) {
+            // The member types of the declaration are not in scope in its extends, implements and permits
+            // clauses (JLS 6.3), so the body of the declaration must not be searched: use a limited context.
+            return new TypeDeclarationExtendsContext((TypeDeclaration<?>) parentNode, typeSolver);
         }
         return getContext(parentNode, typeSolver);
+    }
+
+    private static boolean isInExtendsImplementsOrPermitsClause(Node type, Node declaration) {
+        if (!(declaration instanceof TypeDeclaration)) {
+            return false;
+        }
+        return (declaration instanceof NodeWithExtends
+                        && ((NodeWithExtends<?>) declaration).getExtendedTypes().contains(type))
+                || (declaration instanceof NodeWithImplements
+                        && ((NodeWithImplements<?>) declaration)
+                                .getImplementedTypes()
+                                .contains(type))
+                || (declaration instanceof ClassOrInterfaceDeclaration
+                        && ((ClassOrInterfaceDeclaration) declaration)
+                                .getPermittedTypes()
+                                .contains(type));
     }
 
     public static SymbolDeclarator getSymbolDeclarator(Node node, TypeSolver typeSolver) {

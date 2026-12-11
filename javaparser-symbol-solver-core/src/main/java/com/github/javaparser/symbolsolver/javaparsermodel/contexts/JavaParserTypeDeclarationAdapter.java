@@ -250,6 +250,8 @@ public class JavaParserTypeDeclarationAdapter {
         }
 
         // if is interface and candidate method list is empty, we should check the Object Methods
+        // Limitation: this includes the protected ones, e.g. clone(), which are not members of an interface (JLS 9.2),
+        // so an unqualified clone() in an interface resolves to Object.clone().
         if (candidateMethods.isEmpty() && typeDeclaration.isInterface()) {
             SymbolReference<ResolvedMethodDeclaration> res = MethodResolutionLogic.solveMethodInType(
                     typeSolver.getSolvedJavaLangObject(), name, argumentsTypes, false);

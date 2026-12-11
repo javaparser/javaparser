@@ -848,10 +848,12 @@ MORE: { <ENTER_TEXT_BLOCK: "\"\"\"" >: IN_TEXT_BLOCK }
 
 TOKEN :
 {
-  < IDENTIFIER:
-      <NON_UNDERSCORE_LETTER> (<PART_LETTER>)*
-    | "\u005f" (<PART_LETTER>)+
-  >
+  < IDENTIFIER: ( <NON_UNDERSCORE_LETTER> | "_" ) (<PART_LETTER>)* >
+  {
+     if (matchedToken.image.equals("_")) {
+         matchedToken.kind = UNNAMED_PLACEHOLDER;
+     }
+  }
 |
   < #NON_UNDERSCORE_LETTER: [
          "\u0024",  "\u0041"-"\u005a",  "\u0061"-"\u007a",  "\u00a2"-"\u00a5",  "\u00aa",  "\u00b5",
@@ -2173,9 +2175,6 @@ Pair<SimpleName, List<ArrayBracketPair>> VariableDeclaratorId():
     )*
 
     {
-        if(storeTokens) {
-            name.setTokenRange(name.getTokenRange().get().withEnd(token()));
-        }
         return new Pair(name, arrayBracketPairs);
     }
 }
@@ -2278,11 +2277,23 @@ MethodDeclaration MethodDeclaration(ModifierHolder modifier):
         throwType = AnnotatedReferenceType() { throws_ = add(throws_, throwType); }
         ("," throwType = AnnotatedReferenceType() { throws_ = add(throws_, throwType); } )*
     ]
-    (
-        body = Block()
-     |
-        ";"
-    )
+    try {
+        (
+            body = Block()
+         |
+            ";"
+        )
+    } catch (ParseException e) {
+        // Nothing to skip: a '}' directly after the header belongs to the enclosing body.
+        // Recovering here would attach a BlockStmt with no token range.
+        if (getToken(1).kind == RBRACE) {
+            throw e;
+        }
+        // Begin at the offending token so the range does not overlap ')' or start on whitespace.
+        TokenRange errorRange = recoverStatement(SEMICOLON, LBRACE, RBRACE, e, e.currentToken.next);
+        body = new BlockStmt(errorRange, new NodeList<Statement>());
+        body.setParsed(UNPARSABLE);
+    }
 
     {
         type = juggleArrayType(type, arrayBracketPairs);
@@ -4571,14 +4582,24 @@ Statement BlockStatement():
     Expression expr;
     ClassOrInterfaceDeclaration typeDecl;
     RecordDeclaration recordDeclaration;
+    EnumDeclaration enumDeclaration;
     ModifierHolder modifier;
 }
 {
     try {
         (
-            LOOKAHEAD( Modifiers() ("class" | "interface") ) // JLS specifies local class. Since java 16 local enum or interface are allowed.
+            LOOKAHEAD( Modifiers() ("class" | "interface") ) // JLS specifies local class. Since java 16 local interface is also allowed.
             modifier = Modifiers()
             typeDecl = ClassOrInterfaceDeclaration(modifier) { ret = new LocalClassDeclarationStmt(range(typeDecl, token()), typeDecl); }
+         |
+            // Since java 16 local enum is also allowed (JEP 395).
+            // Extended lookahead past "enum" required so that `enum` used as an identifier
+            // (e.g. `enum = 3;`, `enum.foo();`, `enum x = null;`) is not greedily committed
+            // to EnumDeclaration() but falls through to a VariableDeclarationExpression/Statement,
+            // matching pre-Java-16 behavior. Keyword rejection stays the validator's job.
+            LOOKAHEAD( Modifiers() "enum" SimpleName() ( "{" | "implements" ) )
+            modifier = Modifiers()
+            enumDeclaration = EnumDeclaration(modifier) { ret = new LocalEnumDeclarationStmt(range(enumDeclaration, token()), enumDeclaration); }
          |
             // Extended lookahead required to allow for e.g. `record.toString()` where looking past "record" is required for disambiguation
             LOOKAHEAD( Modifiers() "record" SimpleName() [ TypeParameters() ] Parameters() )
