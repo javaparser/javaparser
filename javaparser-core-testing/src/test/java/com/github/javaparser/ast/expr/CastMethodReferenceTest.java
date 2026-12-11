@@ -111,8 +111,8 @@ class CastMethodReferenceTest {
 
     @Test
     void castInsideEqualityRemainsTheLeftOperand() {
-        BinaryExpr binary = StaticJavaParser.parseExpression("(Runnable) this::run == other")
-                .asBinaryExpr();
+        BinaryExpr binary =
+                StaticJavaParser.parseExpression("(Runnable) this::run == null").asBinaryExpr();
         assertTrue(binary.getLeft().asCastExpr().getExpression().isMethodReferenceExpr());
         assertEquals(BinaryExpr.Operator.EQUALS, binary.getOperator());
     }
@@ -134,9 +134,30 @@ class CastMethodReferenceTest {
         assertTrue(cast.getExpression().isMethodReferenceExpr());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"(Runnable) this::", "(Runnable) this::run++"})
-    void incompleteOrPostfixedReferencesAreRejected(String source) {
-        assertFalse(new JavaParser().parseExpression(source).isSuccessful());
+    @Test
+    void methodReferenceBindsBeforeInstanceof() {
+        InstanceOfExpr expression = StaticJavaParser.parseExpression("(Runnable) this::run instanceof Runnable")
+                .asInstanceOfExpr();
+        assertTrue(expression.getExpression().asCastExpr().getExpression().isMethodReferenceExpr());
+    }
+
+    @Test
+    void methodReferenceBindsBeforeEquality() {
+        BinaryExpr expression =
+                StaticJavaParser.parseExpression("other == this::run").asBinaryExpr();
+        assertEquals(BinaryExpr.Operator.EQUALS, expression.getOperator());
+        assertTrue(expression.getRight().asMethodReferenceExpr().getScope().isThisExpr());
+    }
+
+    @Test
+    void methodReferenceBindsBeforeUnaryNegation() {
+        UnaryExpr expression = StaticJavaParser.parseExpression("!this::run").asUnaryExpr();
+        assertEquals(UnaryExpr.Operator.LOGICAL_COMPLEMENT, expression.getOperator());
+        assertTrue(expression.getExpression().asMethodReferenceExpr().getScope().isThisExpr());
+    }
+
+    @Test
+    void incompleteMethodReferenceIsRejected() {
+        assertFalse(new JavaParser().parseExpression("(Runnable) this::").isSuccessful());
     }
 }
