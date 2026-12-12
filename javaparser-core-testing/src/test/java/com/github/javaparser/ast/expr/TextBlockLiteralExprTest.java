@@ -223,4 +223,16 @@ class TextBlockLiteralExprTest {
                 parseExpression("\"\"\"\n" + "        arbitrary text\n" + "        \\\\\"\"\"");
         assertEquals("arbitrary text\n\\", textBlock.translateEscapes());
     }
+
+    /**
+     * Regression test for <a href="https://github.com/javaparser/javaparser/issues/5194">issue #5194</a>.
+     * <p>
+     * JLS 3.3 translates Unicode escapes before escape sequences are looked at, so a backslash written as
+     * <code>&#92;u005c</code> starts an escape sequence just like a plain backslash does.
+     */
+    @Test
+    void unicodeEscapedBackslashStartsAnEscapeSequence() {
+        TextBlockLiteralExpr textBlock = parseExpression("\"\"\"\n" + "        a\\u005cnb\"\"\"");
+        assertEquals("a\nb", textBlock.translateEscapes());
+    }
 }
