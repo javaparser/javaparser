@@ -24,6 +24,7 @@ package com.github.javaparser.ast.expr;
 import static com.github.javaparser.utils.TestUtils.assertEqualsStringIgnoringEol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.javaparser.JavaParserAdapter;
 import com.github.javaparser.ParseProblemException;
@@ -63,6 +64,16 @@ class LambdaExprTest {
         // JLS 15.27.1: a concise lambda parameter is an identifier, without dims
         assertThrows(ParseProblemException.class, () -> parser.parseExpression("(x[], y) -> x"));
         assertThrows(ParseProblemException.class, () -> parser.parseExpression("(x, y[]) -> x"));
+    }
+
+    @Test
+    void parametersWithoutArrowAreNotALambda() {
+        // JLS 15.27: "->" is required, the parameters alone are not a lambda with an empty body
+        ParseProblemException e = assertThrows(ParseProblemException.class, () -> parser.parseBlock("{();}"));
+        assertTrue(e.getMessage().contains("Expected \"->\" after lambda parameters"));
+        assertThrows(ParseProblemException.class, () -> parser.parseExpression("foo(())"));
+        assertThrows(ParseProblemException.class, () -> parser.parseExpression("(Runnable) (int x)"));
+        assertThrows(ParseProblemException.class, () -> parser.parseExpression("c ? (x, y) : z"));
     }
 
     private void assertRange(String startToken, String endToken, Node node) {
