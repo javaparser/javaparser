@@ -35,10 +35,12 @@ import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.comments.*;
+import com.github.javaparser.ast.nodeTypes.NodeWithVariables;
 import com.github.javaparser.ast.observer.AstObserver;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.observer.PropagatingAstObserver;
 import com.github.javaparser.ast.type.PrimitiveType;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.ast.visitor.TreeVisitor;
 import com.github.javaparser.printer.ConcreteSyntaxModel;
 import com.github.javaparser.printer.Printer;
@@ -147,8 +149,9 @@ public class LexicalPreservingPrinter {
             if (property == ObservableProperty.RANGE || property == ObservableProperty.COMMENTED_NODE) {
                 return;
             }
-            // Handle node replacements with TokenOwnerDetector
-            if (oldValue instanceof Node && newValue instanceof Node) {
+            // Handle node replacements with TokenOwnerDetector, when the tokens of the observed node are not in a
+            // text of its own
+            if (oldValue instanceof Node && newValue instanceof Node && !isAvailableOn(observedNode)) {
                 Node oldNode = (Node) oldValue;
                 Node newNode = (Node) newValue;
                 // Find the actual token owner
@@ -224,6 +227,7 @@ public class LexicalPreservingPrinter {
                         if (((Comment) oldValue).isOrphan()) {
                             nodeText = getOrCreateNodeText(observedNode);
                         }
+                        nodeText = findTextHolding((Comment) oldValue, nodeText);
                         Pair<Integer, Integer> indexAndCount =
                                 getIndexAndCountOfCommentTokens((Comment) oldValue, nodeText);
                         int index = indexAndCount.a;
@@ -241,6 +245,7 @@ public class LexicalPreservingPrinter {
                     }
                 } else {
                     // this is a replacement of a comment
+                    nodeText = findTextHolding((Comment) oldValue, nodeText);
                     List<TokenTextElement> matchingTokens =
                             findTokenTextElementForComment((Comment) oldValue, nodeText);
                     if ((oldValue instanceof MarkdownComment && matchingTokens.isEmpty())
@@ -264,6 +269,40 @@ public class LexicalPreservingPrinter {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+        }
+
+        /*
+         * The text that holds a comment, starting from the text where it is expected: the comment is held by a text
+         * nested in it when it is written inside the type written in front of the variables of a declaration, whose
+         * text belongs to that type.
+         */
+        private NodeText findTextHolding(Comment comment, NodeText nodeText) {
+            if (holds(nodeText, comment) || !comment.hasRange()) {
+                return nodeText;
+            }
+            for (TextElement element : nodeText.getElements()) {
+                if (element instanceof ChildTextElement) {
+                    Node child = ((ChildTextElement) element).getChild();
+                    if (child.hasRange()
+                            && child.getRange()
+                                    .get()
+                                    .contains(comment.getRange().get())) {
+                        NodeText childText = findTextHolding(comment, getOrCreateNodeText(child));
+                        if (holds(childText, comment)) {
+                            return childText;
+                        }
+                    }
+                }
+            }
+            return nodeText;
+        }
+
+        // A comment is held by a text as a child, or as a token
+        private boolean holds(NodeText nodeText, Comment comment) {
+            return nodeText.tryToFindChild(comment) != NodeText.NOT_FOUND
+                    || nodeText.getElements().stream()
+                            .anyMatch(element -> element instanceof TokenTextElement
+                                    && element.getRange().equals(comment.getRange()));
         }
 
         private boolean isCompleteLine(List<TextElement> elements, int index) {
@@ -633,11 +672,14 @@ public class LexicalPreservingPrinter {
         // on a list but as they were organized in a tree. At each time we select only the branch corresponding to the
         // range of interest and ignore all other branches
         root.getTokenRange().ifPresent(rootTokenRange -> {
+            WrittenTypes writtenTypes = new WrittenTypes(root);
             for (JavaToken token : rootTokenRange) {
                 Range tokenRange =
                         token.getRange().orElseThrow(() -> new RuntimeException("Token without range: " + token));
-                Node owner = root.findByRange(tokenRange)
-                        .orElseThrow(() -> new RuntimeException("Token without node owning it: " + token));
+                Node owner = writtenTypes.owner(
+                        root.findByRange(tokenRange)
+                                .orElseThrow(() -> new RuntimeException("Token without node owning it: " + token)),
+                        tokenRange);
                 if (!tokensByNode.containsKey(owner)) {
                     tokensByNode.put(owner, new LinkedList<>());
                 }
@@ -648,12 +690,107 @@ public class LexicalPreservingPrinter {
 
                 @Override
                 public void process(Node node) {
-                    if (!node.isPhantom()) {
-                        storeInitialTextForOneNode(node, tokensByNode.get(node));
+                    if (!node.isPhantom() || writtenTypes.contains(node)) {
+                        storeInitialTextForOneNode(node, tokensByNode.get(node), writtenTypes.textChildren(node));
                     }
                 }
             }.visitBreadthFirst(root);
         });
+    }
+
+    /**
+     * The types written in front of the variables of the field and local variable declarations.
+     *
+     * <p>Such a type is written once, but each variable holds its own copy of it, outside its range: these copies are
+     * phantom nodes, so the tokens of the written type would be left to the declaration. The concrete syntax model
+     * prints the declaration with its maximum common type as a child: the text of the declaration is built the same
+     * way, the written type being the maximum common type, with the tokens and the comments it contains.
+     */
+    private static class WrittenTypes {
+
+        // The written type of each declaration
+        private final Map<Node, Type> typeByDeclaration = new IdentityHashMap<>();
+
+        // The nodes of the written types
+        private final Set<Node> nodes = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        // The children of a declaration, such as comments, written inside its written type, by node of that type
+        private final Map<Node, List<Node>> childrenInside = new IdentityHashMap<>();
+
+        WrittenTypes(Node root) {
+            root.walk(node -> {
+                if (node instanceof NodeWithVariables) {
+                    ((NodeWithVariables<?>) node)
+                            .getMaximumCommonType()
+                            .filter(Node::hasRange)
+                            .ifPresent(type -> add(node, type));
+                }
+            });
+        }
+
+        private void add(Node declaration, Type type) {
+            typeByDeclaration.put(declaration, type);
+            type.walk(nodes::add);
+            for (Node child : declaration.getChildNodes()) {
+                if (child.hasRange()) {
+                    findByRange(type, child.getRange().get()).ifPresent(node -> childrenInside
+                            .computeIfAbsent(node, k -> new ArrayList<>())
+                            .add(child));
+                }
+            }
+        }
+
+        boolean contains(Node node) {
+            return nodes.contains(node);
+        }
+
+        /**
+         * The owner of a token of the given range, the given node being the owner found among the nodes that are not
+         * phantom nodes.
+         */
+        Node owner(Node node, Range range) {
+            Type type = typeByDeclaration.get(node);
+            return type == null ? node : findByRange(type, range).orElse(node);
+        }
+
+        /**
+         * The children whose text is part of the text of the given node.
+         */
+        List<Node> textChildren(Node node) {
+            List<Node> children = new ArrayList<>();
+            Type type = typeByDeclaration.get(node);
+            for (Node child : node.getChildNodes()) {
+                boolean inText = nodes.contains(node) ? nodes.contains(child) : !child.isPhantom();
+                if (inText && (type == null || !isInside(type, child))) {
+                    children.add(child);
+                }
+            }
+            if (type != null) {
+                children.add(type);
+            }
+            children.addAll(childrenInside.getOrDefault(node, Collections.emptyList()));
+            return children;
+        }
+
+        private static boolean isInside(Type type, Node child) {
+            return child.hasRange() && findByRange(type, child.getRange().get()).isPresent();
+        }
+
+        /**
+         * Same as {@link Node#findByRange(Range)}, which does not search phantom nodes.
+         */
+        private static Optional<Node> findByRange(Node node, Range range) {
+            if (!node.hasRange() || !node.getRange().get().contains(range)) {
+                return Optional.empty();
+            }
+            for (Node child : node.getChildNodes()) {
+                Optional<Node> found = findByRange(child, range);
+                if (found.isPresent()) {
+                    return found;
+                }
+            }
+            return Optional.of(node);
+        }
     }
 
     /**
@@ -665,18 +802,16 @@ public class LexicalPreservingPrinter {
      *
      * @param node The parent node whose children should be processed
      */
-    private static void storeInitialTextForOneNode(Node node, List<JavaToken> nodeTokens) {
+    private static void storeInitialTextForOneNode(Node node, List<JavaToken> nodeTokens, List<Node> children) {
         if (nodeTokens == null) {
             nodeTokens = Collections.emptyList();
         }
         List<Pair<Range, TextElement>> elements = new LinkedList<>();
-        for (Node child : node.getChildNodes()) {
-            if (!child.isPhantom()) {
-                if (!child.hasRange()) {
-                    throw new RuntimeException("Range not present on node " + child);
-                }
-                elements.add(new Pair<>(child.getRange().get(), new ChildTextElement(child)));
+        for (Node child : children) {
+            if (!child.hasRange()) {
+                throw new RuntimeException("Range not present on node " + child);
             }
+            elements.add(new Pair<>(child.getRange().get(), new ChildTextElement(child)));
         }
         for (JavaToken token : nodeTokens) {
             elements.add(new Pair<>(token.getRange().get(), new TokenTextElement(token)));
