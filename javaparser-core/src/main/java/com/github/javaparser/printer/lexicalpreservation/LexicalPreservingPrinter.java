@@ -163,12 +163,8 @@ public class LexicalPreservingPrinter {
                         // Regenerate the token owner's NodeText instead of the observed node
                         LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(
                                 tokenOwnerText, tokenOwner, property, oldValue, newValue);
-                        // Early exit - we've handled the change, unless the observed node also prints part of
-                        // the type: a variable declarator prints the brackets written after its name (int a[]),
-                        // so its own text must be updated as well when its type changes
-                        if (!(observedNode instanceof VariableDeclarator && property == ObservableProperty.TYPE)) {
-                            return;
-                        }
+                        // Early exit - we've handled the change
+                        return;
                     }
                 }
             }
