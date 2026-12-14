@@ -139,7 +139,17 @@ public class DefaultPrinterConfiguration implements PrinterConfiguration {
                     ConfigOption.MAX_ENUM_CONSTANTS_TO_ALIGN_HORIZONTALLY.defaultValue),
             new DefaultConfigurationOption(
                     ConfigOption.END_OF_LINE_CHARACTER, ConfigOption.END_OF_LINE_CHARACTER.defaultValue),
-            new DefaultConfigurationOption(ConfigOption.INDENTATION, ConfigOption.INDENTATION.defaultValue)));
+            new DefaultConfigurationOption(ConfigOption.INDENTATION, defaultIndentation())));
+
+    /*
+     * The indentation of the default configuration is copied instead of being shared, because
+     * Indentation is mutable: sharing one instance would leak any change (eg setIndentSize) made
+     * through one configuration to every other configuration created afterwards.
+     */
+    private static Indentation defaultIndentation() {
+        Indentation defaultValue = (Indentation) ConfigOption.INDENTATION.defaultValue;
+        return new Indentation(defaultValue.getType(), defaultValue.getSize());
+    }
 
     public DefaultPrinterConfiguration() {}
 
