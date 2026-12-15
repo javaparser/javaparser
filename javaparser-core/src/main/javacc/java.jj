@@ -3124,7 +3124,6 @@ Expression Expression():
     AssignExpr.Operator op;
     Expression value;
     Statement lambdaBody = null;
-    RangedList<Type> typeArgs = new RangedList<Type>(null);
 }
 {
     ret = ConditionalExpression()
@@ -3139,10 +3138,6 @@ Expression Expression():
             {
                 ret = generateLambda(ret, lambdaBody);
             }
-         |
-            "::"
-            [typeArgs = TypeArguments()]
-            (Identifier() | "new") { ret = new MethodReferenceExpr(range(ret, token()), ret, typeArgs.list, token.image); }
         )
     ]
 
@@ -3969,10 +3964,19 @@ Expression CastExpression():
 Expression PrimaryExpression():
 {
     Expression ret;
+    RangedList<Type> typeArgs = new RangedList<Type>(null);
 }
 {
     ret = PrimaryPrefix()
     ( LOOKAHEAD(2) ret = PrimarySuffix(ret) )*
+    // PrimaryPrefix already handles type and unqualified super method references.
+    { if (ret.isMethodReferenceExpr()) return ret; }
+    [
+        "::"
+        [typeArgs = TypeArguments()]
+        (Identifier() | "new")
+        { ret = new MethodReferenceExpr(range(ret, token()), ret, typeArgs.list, token.image); }
+    ]
     { return ret; }
 }
 
