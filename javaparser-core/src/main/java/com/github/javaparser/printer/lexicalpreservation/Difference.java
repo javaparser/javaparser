@@ -214,9 +214,18 @@ public class Difference {
 
     private boolean isEnforcingIndentationActivable(RemovedGroup removedGroup) {
         return (isLastElement(diffElements, diffIndex)
-                        || !(nextDiffElement(diffElements, diffIndex).isAdded()))
+                        || !(nextDiffElement(diffElements, diffIndex).isAdded()
+                                || isKeptWhiteSpace(nextDiffElement(diffElements, diffIndex))))
                 && originalIndex < originalElements.size()
                 && !removedGroup.isACompleteLine();
+    }
+
+    /*
+     * The whitespace that follows a removed element is not removed to enforce the indentation when the difference
+     * keeps it: for example the space between the type and the variables of "int a, b;" when the type is removed
+     */
+    private boolean isKeptWhiteSpace(DifferenceElement element) {
+        return element instanceof Kept && ((Kept) element).isWhiteSpace();
     }
 
     private boolean isRemovingIndentationActivable(RemovedGroup removedGroup) {
