@@ -4,7 +4,7 @@
     <parent>
         <groupId>com.github.javaparser</groupId>
         <artifactId>javaparser-parent</artifactId>
-        <version>3.29.0</version>
+        <version>3.29.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>javaparser-core-metamodel-generator</artifactId>
