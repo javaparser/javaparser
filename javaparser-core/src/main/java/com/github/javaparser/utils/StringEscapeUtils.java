@@ -81,11 +81,68 @@ public final class StringEscapeUtils {
      * @return a new unescaped {@code String}, {@code null} if null string input
      */
     public static String unescapeJava(final String input) {
-        return UNESCAPE_JAVA.translate(input);
+        return UNESCAPE_JAVA.translate(translateUnicodeEscapes(input));
     }
 
     public static String unescapeJavaTextBlock(final String input) {
-        return UNESCAPE_JAVA_TEXT_BLOCK.translate(input);
+        return UNESCAPE_JAVA_TEXT_BLOCK.translate(translateUnicodeEscapes(input));
+    }
+
+    /**
+     * Translates the Unicode escapes of a literal's text the way JLS 3.3 does, which is before any escape sequence is
+     * looked at. A backslash only starts a Unicode escape when it is not itself preceded by such a backslash, so the
+     * backslash of <code>&#92;u005c</code> is translated and can then start an escape sequence, while the second
+     * backslash of <code>&#92;&#92;u0041</code> is not.
+     *
+     * @param input the text of a literal, may be null
+     * @return the text with its Unicode escapes translated, {@code null} if null string input
+     */
+    private static String translateUnicodeEscapes(final String input) {
+        if (input == null || input.indexOf('\\') < 0) {
+            return input;
+        }
+        final StringBuilder result = new StringBuilder(input.length());
+        // Whether a backslash found at the current position is eligible to start a Unicode escape.
+        boolean eligible = true;
+        int pos = 0;
+        while (pos < input.length()) {
+            final char ch = input.charAt(pos);
+            if (ch != '\\') {
+                result.append(ch);
+                pos++;
+                eligible = true;
+                continue;
+            }
+            // A Unicode escape is a backslash followed by at least one 'u'.
+            int afterUs = pos + 1;
+            while (afterUs < input.length() && input.charAt(afterUs) == 'u') {
+                afterUs++;
+            }
+            if (!eligible || afterUs == pos + 1) {
+                result.append(ch);
+                pos++;
+                // Only an eligible backslash makes the next one ineligible.
+                eligible = !eligible;
+                continue;
+            }
+            int digits = afterUs;
+            if (digits < input.length() && input.charAt(digits) == '+') {
+                digits++;
+            }
+            if (digits + 4 > input.length()) {
+                throw new IllegalArgumentException("Less than 4 hex digits in unicode value: '" + input.substring(pos)
+                        + "' due to end of CharSequence");
+            }
+            final String unicode = input.substring(digits, digits + 4);
+            try {
+                result.append((char) Integer.parseInt(unicode, 16));
+            } catch (final NumberFormatException nfe) {
+                throw new IllegalArgumentException("Unable to parse unicode value: " + unicode, nfe);
+            }
+            pos = digits + 4;
+            eligible = true;
+        }
+        return result.toString();
     }
 
     private static final LookupTranslator JAVA_CTRL_CHARS_UNESCAPE = new LookupTranslator(
@@ -101,19 +158,14 @@ public final class StringEscapeUtils {
             new AggregateTranslator(new LookupTranslator(new String[][] {{"'", "\\'"}}), ESCAPE_JAVA);
 
     private static final CharSequenceTranslator UNESCAPE_JAVA = new AggregateTranslator(
-            new OctalUnescaper(),
-            new UnicodeUnescaper(),
-            JAVA_CTRL_CHARS_UNESCAPE,
-            new LookupTranslator(
-                    new String[][] {{"\\\\", "\\"}, {"\\\"", "\""}, {"\\'", "'"}, {"\\", ""}, {"\\s", " "}}));
+            new OctalUnescaper(), JAVA_CTRL_CHARS_UNESCAPE, new LookupTranslator(new String[][] {
+                {"\\\\", "\\"}, {"\\\"", "\""}, {"\\'", "'"}, {"\\", ""}, {"\\s", " "}
+            }));
 
     private static final CharSequenceTranslator UNESCAPE_JAVA_TEXT_BLOCK = new AggregateTranslator(
-            new OctalUnescaper(),
-            new UnicodeUnescaper(),
-            JAVA_CTRL_CHARS_UNESCAPE,
-            new LookupTranslator(
-                    new String[][] {{"\\\\", "\\"}, {"\\\"", "\""}, {"\\'", "'"}, {"\\", ""}, {"\\s", " "}, {"\\\n", ""}
-                    }));
+            new OctalUnescaper(), JAVA_CTRL_CHARS_UNESCAPE, new LookupTranslator(new String[][] {
+                {"\\\\", "\\"}, {"\\\"", "\""}, {"\\'", "'"}, {"\\", ""}, {"\\s", " "}, {"\\\n", ""}
+            }));
 
     /**
      * Adapted from apache commons-lang3 project.
@@ -373,49 +425,6 @@ public final class StringEscapeUtils {
          */
         private boolean isZeroToThree(final char ch) {
             return ch >= '0' && ch <= '3';
-        }
-    }
-
-    /**
-     * Adapted from apache commons-lang3 project.
-     * <p>
-     * Translates escaped Unicode values of the form \\u+\d\d\d\d back to
-     * Unicode. It supports multiple 'u' characters and will work with or
-     * without the +.
-     *
-     * @since 3.0
-     */
-    private static class UnicodeUnescaper extends CharSequenceTranslator {
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected int translate(final CharSequence input, final int index, final Writer out) throws IOException {
-            if (input.charAt(index) == '\\' && index + 1 < input.length() && input.charAt(index + 1) == 'u') {
-                // consume optional additional 'u' chars
-                int i = 2;
-                while (index + i < input.length() && input.charAt(index + i) == 'u') {
-                    i++;
-                }
-                if (index + i < input.length() && input.charAt(index + i) == '+') {
-                    i++;
-                }
-                if (index + i + 4 <= input.length()) {
-                    // Get 4 hex digits
-                    final CharSequence unicode = input.subSequence(index + i, index + i + 4);
-                    try {
-                        final int value = Integer.parseInt(unicode.toString(), 16);
-                        out.write((char) value);
-                    } catch (final NumberFormatException nfe) {
-                        throw new IllegalArgumentException("Unable to parse unicode value: " + unicode, nfe);
-                    }
-                    return i + 4;
-                }
-                throw new IllegalArgumentException("Less than 4 hex digits in unicode value: '"
-                        + input.subSequence(index, input.length()) + "' due to end of CharSequence");
-            }
-            return 0;
         }
     }
 }
