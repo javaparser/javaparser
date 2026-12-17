@@ -6,6 +6,10 @@ on:
   ## (testing only) Trigger the workflow on any pull request
   #pull_request:
 
+# Needed to generate release notes, delete old drafts and create the draft release.
+permissions:
+  contents: write
+
 jobs:
 
   generate_changelog:
@@ -13,48 +17,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
-      # Check out current repository
+      # Check out current repository (full history, so that tags are available)
       - name: Fetch Sources
         uses: actions/checkout@v7.0.1
-
-      # Setup Java 11 environment for the next steps
-      - name: Setup Java
-        uses: actions/setup-java@v6
         with:
-          distribution: zulu
-          java-version: 11
+          fetch-depth: 0
 
-      # Set environment variables
+      # Generate the release notes using GitHub's release notes generator
+      # (categories are configured in .github/release.yml)
       - name: Generate Changelog
         id: vars
         shell: bash
-        working-directory: ./scripts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ## By convention, the "next" milestone is named "next release"
-          ./run_generate_changelog_by_milestone_title.sh "next release"
-
           SHA_LONG=$(git rev-parse HEAD)
           SHA_SHORT=$(git rev-parse --short HEAD)
-          CHANGELOG="$(<temp_changelog.md)"
           RELEASE_TITLE="SNAPSHOT - $SHA_SHORT"
           RELEASE_TAG_NAME="v_snapshot_$SHA_SHORT"
 
+          ## Uses the latest javaparser-parent-* tag as the start of the range.
+          ./scripts/generate_changelog.sh "$SHA_LONG" "" "$RUNNER_TEMP/changelog.md"
+          PREVIOUS_TAG=$(git tag --list 'javaparser-parent-[0-9]*' --sort=-v:refname | head -n 1)
+
           echo "sha_long=$SHA_LONG" >> $GITHUB_OUTPUT
           echo "sha_short=$SHA_SHORT" >> $GITHUB_OUTPUT
-          echo "changelog<<EOF" >> $GITHUB_OUTPUT
-          echo "$CHANGELOG" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
           echo "release_title=$RELEASE_TITLE" >> $GITHUB_OUTPUT
           echo "release_tag_name=$RELEASE_TAG_NAME" >> $GITHUB_OUTPUT
+          echo "previous_tag=$PREVIOUS_TAG" >> $GITHUB_OUTPUT
 
 
       - name: Output variables
         run: |
           echo sha_short = ${{ steps.vars.outputs.sha_short }}
           echo sha_long  = ${{ steps.vars.outputs.sha_long }}
-          echo changelog = "${{ steps.vars.outputs.changelog }}"
-          echo changelog = "${{ steps.vars.outputs.release_title }}"
-          echo changelog = "${{ steps.vars.outputs.release_tag_name }}"
+          echo previous_tag = ${{ steps.vars.outputs.previous_tag }}
+          echo release_title = "${{ steps.vars.outputs.release_title }}"
+          echo release_tag_name = "${{ steps.vars.outputs.release_tag_name }}"
+          cat "$RUNNER_TEMP/changelog.md"
 
 
       # Remove old release drafts by using the curl request for the available releases with draft flag
@@ -77,5 +77,5 @@ jobs:
             --draft \
             --prerelease \
             --title "${{ steps.vars.outputs.release_title }}" \
-            --notes-file ./scripts/temp_changelog.md
+            --notes-file "$RUNNER_TEMP/changelog.md"
 

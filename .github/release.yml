@@ -1,0 +1,44 @@
+# Configuration for GitHub's generated release notes.
+# https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
+#
+# Each PR appears in the first matching category only.
+changelog:
+  exclude:
+    authors:
+      - dependabot[bot]
+      - renovate[bot]
+  categories:
+    - title: Added
+      labels:
+        - "PR: Added"
+    - title: Changed
+      labels:
+        - "PR: Changed"
+        - "API or Behaviour Change"
+    - title: Deprecated
+      labels:
+        - "PR: Deprecated"
+        - "PR: Deprecation"
+    - title: Removed
+      labels:
+        - "PR: Removed"
+    - title: Fixed
+      labels:
+        - "PR: Fixed"
+        - "PR: Bugfix"
+        - "PR: Fix"
+        - fix
+        - bug
+        - regression
+    - title: Security
+      labels:
+        - "PR: Security"
+    - title: Developer Changes
+      labels:
+        - "PR: Build"
+        - "PR: Development"
+        - "builds / releases"
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"
