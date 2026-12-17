@@ -8,6 +8,10 @@ changelog:
       - dependabot[bot]
       - renovate[bot]
   categories:
+    # Security first, so that a security fix is never hidden under another category.
+    - title: Security
+      labels:
+        - "PR: Security"
     - title: Added
       labels:
         - "PR: Added"
@@ -30,9 +34,6 @@ changelog:
         - fix
         - bug
         - regression
-    - title: Security
-      labels:
-        - "PR: Security"
     - title: Developer Changes
       labels:
         - "PR: Build"

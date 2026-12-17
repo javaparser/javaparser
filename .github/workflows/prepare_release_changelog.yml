@@ -15,13 +15,14 @@ jobs:
   generate_changelog:
     name: Generate Changelog
     runs-on: ubuntu-latest
+    # Every gh call (including scripts/generate_changelog.sh) targets the repository the workflow runs in.
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
 
-      # Check out current repository (full history, so that tags are available)
+      # Check out current repository
       - name: Fetch Sources
         uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
 
       # Generate the release notes using GitHub's release notes generator
       # (categories are configured in .github/release.yml)
@@ -36,22 +37,19 @@ jobs:
           RELEASE_TITLE="SNAPSHOT - $SHA_SHORT"
           RELEASE_TAG_NAME="v_snapshot_$SHA_SHORT"
 
-          ## Uses the latest javaparser-parent-* tag as the start of the range.
+          ## Uses the tag of the latest GitHub release as the start of the range.
           ./scripts/generate_changelog.sh "$SHA_LONG" "" "$RUNNER_TEMP/changelog.md"
-          PREVIOUS_TAG=$(git tag --list 'javaparser-parent-[0-9]*' --sort=-v:refname | head -n 1)
 
           echo "sha_long=$SHA_LONG" >> $GITHUB_OUTPUT
           echo "sha_short=$SHA_SHORT" >> $GITHUB_OUTPUT
           echo "release_title=$RELEASE_TITLE" >> $GITHUB_OUTPUT
           echo "release_tag_name=$RELEASE_TAG_NAME" >> $GITHUB_OUTPUT
-          echo "previous_tag=$PREVIOUS_TAG" >> $GITHUB_OUTPUT
 
 
       - name: Output variables
         run: |
           echo sha_short = ${{ steps.vars.outputs.sha_short }}
           echo sha_long  = ${{ steps.vars.outputs.sha_long }}
-          echo previous_tag = ${{ steps.vars.outputs.previous_tag }}
           echo release_title = "${{ steps.vars.outputs.release_title }}"
           echo release_tag_name = "${{ steps.vars.outputs.release_tag_name }}"
           cat "$RUNNER_TEMP/changelog.md"
