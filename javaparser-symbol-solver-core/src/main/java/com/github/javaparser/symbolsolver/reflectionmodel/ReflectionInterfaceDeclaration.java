@@ -39,6 +39,7 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.core.resolution.MethodUsageResolutionCapability;
 import com.github.javaparser.symbolsolver.core.resolution.SymbolResolutionCapability;
 import com.github.javaparser.symbolsolver.logic.AbstractTypeDeclaration;
+import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import java.lang.reflect.Field;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -176,7 +177,8 @@ public class ReflectionInterfaceDeclaration extends AbstractTypeDeclaration
      */
     private Optional<MethodUsage> performTypeInference(MethodUsage methodUsage, List<ResolvedType> parameterTypes) {
         try {
-            InferenceContext inferenceContext = new InferenceContext(typeSolver);
+            InferenceContext inferenceContext =
+                    new InferenceContext(typeSolver, LeastUpperBoundLogic.of(typeSolver)::lub);
             List<ResolvedType> constraintPairs = collectTypeConstraints(methodUsage, parameterTypes, inferenceContext);
             return resolveInferredTypes(methodUsage, constraintPairs, inferenceContext);
         } catch (ConflictingGenericTypesException e) {
