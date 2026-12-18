@@ -2051,4 +2051,30 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
                         ""),
                 LexicalPreservingPrinter.print(cu));
     }
+
+    @Test
+    void genericRecordCanBeModifiedWithLexicalPreservation() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17);
+        considerCode("record Box<T>(T value) { }");
+        RecordDeclaration record = cu.findFirst(RecordDeclaration.class).get();
+
+        record.setName("Renamed");
+
+        assertEqualsStringIgnoringEol("record Renamed<T>(T value) { }", LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void genericRecordAcceptsAddedFieldWithLexicalPreservation() {
+        parser.getParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17);
+        considerCode("record Box<T>(T value) { }");
+        RecordDeclaration record = cu.findFirst(RecordDeclaration.class).get();
+
+        record.addMember(new FieldDeclaration()
+                .addModifier(Modifier.Keyword.PRIVATE)
+                .addVariable(new VariableDeclarator(PrimitiveType.intType(), "extra")));
+
+        assertEqualsStringIgnoringEol(
+                String.join("\n", "record Box<T>(T value) {", "    private int extra;", "}"),
+                LexicalPreservingPrinter.print(cu));
+    }
 }
