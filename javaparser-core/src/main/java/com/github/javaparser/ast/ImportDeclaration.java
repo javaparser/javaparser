@@ -129,14 +129,14 @@ public class ImportDeclaration extends Node implements NodeWithName<ImportDeclar
      * Returns true if the specified name is qualified
      */
     private static boolean isQualified(String name) {
-        return name != null & name.indexOf(".") >= 0;
+        return name != null && name.indexOf(".") >= 0;
     }
 
     /**
      * Returns true if the specified name has an asterisk
      */
     private static boolean hasAsterisk(String name) {
-        return name != null & name.endsWith("*");
+        return name != null && name.endsWith("*");
     }
 
     /**
