@@ -24,6 +24,8 @@ Support this project by becoming a sponsor! [Become a sponsor](https://opencolle
 
 Javaparser uses [OpenCollective](https://opencollective.com/javaparser) to gather money.
 
+Paid support is also available for companies that rely on JavaParser. [Contact us](http://www.jperf.com/#contact) or write to [contact@jperf.com](mailto:contact@jperf.com).
+
 **Thank you to our sponsors!**
 
 
