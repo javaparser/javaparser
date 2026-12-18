@@ -22,6 +22,7 @@
 package com.github.javaparser.symbolsolver.resolution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.javaparser.StaticJavaParser;
@@ -32,6 +33,7 @@ import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
+import com.github.javaparser.resolution.MethodAmbiguityException;
 import com.github.javaparser.resolution.Navigator;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
@@ -49,6 +51,34 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ConstructorsResolutionTest extends AbstractResolutionTest {
+
+    @Test
+    void rejectsNullWhenFixedAndVariadicConstructorsAreAmbiguous() {
+        CompilationUnit cu = StaticJavaParser.parse("class Example {"
+                + "Example(Integer value) {}"
+                + "Example(Integer... values) {}"
+                + "void create() { new Example(null); }"
+                + "}");
+        ObjectCreationExpr creation = cu.findFirst(ObjectCreationExpr.class).get();
+        JavaParserFacade facade = JavaParserFacade.get(new ReflectionTypeSolver());
+
+        assertThrows(MethodAmbiguityException.class, () -> facade.solve(creation));
+    }
+
+    @Test
+    void resolvesNullToMoreSpecificVariadicArray() {
+        CompilationUnit cu = StaticJavaParser.parse("class Example {"
+                + "Example(Object value) {}"
+                + "Example(Integer... values) {}"
+                + "void create() { new Example(null); }"
+                + "}");
+        ObjectCreationExpr creation = cu.findFirst(ObjectCreationExpr.class).get();
+        JavaParserFacade facade = JavaParserFacade.get(new ReflectionTypeSolver());
+
+        ResolvedConstructorDeclaration resolved = facade.solve(creation).getCorrespondingDeclaration();
+
+        assertEquals("java.lang.Integer[]", resolved.getParam(0).getType().describe());
+    }
 
     @Test
     void solveNormalConstructor() {

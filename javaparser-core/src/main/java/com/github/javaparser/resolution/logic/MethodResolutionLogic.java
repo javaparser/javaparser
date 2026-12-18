@@ -902,8 +902,19 @@ public class MethodResolutionLogic {
             ResolvedMethodLikeDeclaration methodA,
             ResolvedMethodLikeDeclaration methodB,
             List<ResolvedType> argumentTypes) {
+        final int argumentCount = argumentTypes.size();
+        // A trailing null can match a varargs constructor's array in the fixed-arity phase.
+        final boolean compareAsFixedArity = argumentCount > 0
+                && methodA.getNumberOfParams() == argumentCount
+                && methodB.getNumberOfParams() == argumentCount
+                && argumentTypes.get(argumentCount - 1).isNull();
         return isMoreSpecific(
-                methodA, declaredParameterTypes(methodA), methodB, declaredParameterTypes(methodB), argumentTypes);
+                methodA,
+                declaredParameterTypes(methodA),
+                methodB,
+                declaredParameterTypes(methodB),
+                argumentTypes,
+                compareAsFixedArity);
     }
 
     /**
@@ -916,9 +927,10 @@ public class MethodResolutionLogic {
             List<ResolvedType> parameterTypesA,
             ResolvedMethodLikeDeclaration methodB,
             List<ResolvedType> parameterTypesB,
-            List<ResolvedType> argumentTypes) {
-        final boolean aVariadic = methodA.hasVariadicParameter();
-        final boolean bVariadic = methodB.hasVariadicParameter();
+            List<ResolvedType> argumentTypes,
+            boolean compareAsFixedArity) {
+        final boolean aVariadic = !compareAsFixedArity && methodA.hasVariadicParameter();
+        final boolean bVariadic = !compareAsFixedArity && methodB.hasVariadicParameter();
         final int aNumberOfParams = methodA.getNumberOfParams();
         final int bNumberOfParams = methodB.getNumberOfParams();
         final int numberOfArgs = argumentTypes.size();
@@ -1005,8 +1017,8 @@ public class MethodResolutionLogic {
             // Note on safety: methodX.getParam(i) is safe because otherwise paramTypeX would be null, but add
             // a check in case this changes in the future.
             if (methodA.getNumberOfParams() > i && methodB.getNumberOfParams() > i) {
-                boolean paramAVariadic = methodA.getParam(i).isVariadic();
-                boolean paramBVariadic = methodB.getParam(i).isVariadic();
+                boolean paramAVariadic = aVariadic && methodA.getParam(i).isVariadic();
+                boolean paramBVariadic = bVariadic && methodB.getParam(i).isVariadic();
                 // Prefer a single parameter over a variadic parameter, e.g.
                 // foo(String s, Object... o) is preferred over foo(Object... o)
                 if (!paramAVariadic && paramBVariadic) {
@@ -1046,7 +1058,8 @@ public class MethodResolutionLogic {
                 toParameterTypes.apply(candidateA),
                 toDeclaration.apply(candidateB),
                 toParameterTypes.apply(candidateB),
-                argumentTypes);
+                argumentTypes,
+                false);
     }
 
     public static Optional<MethodUsage> findMostApplicableUsage(
