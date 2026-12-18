@@ -3,10 +3,6 @@
 #
 # Each PR appears in the first matching category only.
 changelog:
-  exclude:
-    authors:
-      - dependabot[bot]
-      - renovate[bot]
   categories:
     # Security first, so that a security fix is never hidden under another category.
     - title: Security
