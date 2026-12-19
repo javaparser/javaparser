@@ -371,7 +371,7 @@ public class LexicalPreservingPrinter {
          * MarkdownComment is made up of a sequence of whitespace and line comment tokens. This sequence is therefore
          * manually reconstructed from the comment content.
          */
-        private List<TokenTextElement> convertMarkdownCommentContentToTokens(MarkdownComment comment) {
+        private static List<TokenTextElement> convertMarkdownCommentContentToTokens(MarkdownComment comment) {
             ArrayList<TokenTextElement> tokens = new ArrayList<>();
             String content = comment.getContent();
             for (int i = 0; i < content.length(); i++) {
@@ -1042,6 +1042,14 @@ public class LexicalPreservingPrinter {
     //
     // Helper methods
     //
+    /**
+     * The text elements printing the given comment, as they are added to a text when the comment is new. The
+     * indentation is that of the line the comment is printed on, as for a comment set on a node.
+     */
+    static List<TokenTextElement> commentTokens(Comment comment, String indentation) {
+        return new Observer().makeCommentTokens(comment, indentation);
+    }
+
     private static boolean isReturningOptionalNodeList(Method m) {
         if (!m.getReturnType().getCanonicalName().equals(JAVA_UTIL_OPTIONAL)) {
             return false;

@@ -26,6 +26,8 @@ import static com.github.javaparser.GeneratedJavaParserConstants.RBRACE;
 import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.JavaToken;
 import com.github.javaparser.JavaToken.Kind;
+import com.github.javaparser.Position;
+import com.github.javaparser.Range;
 import com.github.javaparser.TokenTypes;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
@@ -1233,6 +1235,8 @@ public class Difference {
             }
         }
         if (!used) {
+            // The comment of the added node, when no text prints it anymore: it is printed again before the node
+            Comment comment = unprintedComment(addedTextElement);
             // Handling trailing comments
             boolean sufficientTokensRemainToSkip = nodeText.numberOfElements() > originalIndex + 2;
             boolean currentIsAComment = nodeText.getTextElement(originalIndex).isComment();
@@ -1253,6 +1257,8 @@ public class Difference {
                 // Need to get behind the comment:
                 // FIXME: Why 2? This comment and the next newline?
                 originalIndex += 2;
+                // The indentation of the added element follows, it is added by adjustIndentation below
+                originalIndex = printCommentAgain(comment, originalIndex, true);
                 // Defer originalIndex increment
                 nodeText.addElement(originalIndex, addedTextElement);
                 // We want to adjust the indentation while considering the new element that we added
@@ -1269,6 +1275,7 @@ public class Difference {
                 originalIndex++;
                 // We want to adjust the indentation while considering the new element that we added
                 originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                originalIndex = printCommentAgain(comment, originalIndex, false);
                 // Defer originalIndex increment
                 nodeText.addElement(originalIndex, addedTextElement);
                 // Now we can increment.
@@ -1292,9 +1299,11 @@ public class Difference {
                     // added
                     originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
                 }
+                originalIndex = printCommentAgain(comment, originalIndex, false);
                 nodeText.addElement(originalIndex, addedTextElement);
                 originalIndex++;
             } else {
+                originalIndex = printCommentAgain(comment, originalIndex, false);
                 nodeText.addElement(originalIndex, addedTextElement);
                 originalIndex++;
             }
@@ -1308,6 +1317,136 @@ public class Difference {
             }
         }
         diffIndex++;
+    }
+
+    /**
+     * Returns the comment attached to the node of the given added element, when that comment is not printed anymore.
+     *
+     * <p>A comment attached to a node parsed from the source lies outside the range of the node, so its tokens belong
+     * to the text of the container of the node, not to the text of the node. When the node is removed from the
+     * container its comment is removed with it. Adding the node again only inserts the text of the node, which never
+     * contained the comment: the comment would not be printed anymore (issue #4376).
+     *
+     * <p>A comment without a range is new, it is part of the text of its node. A comment that a text still holds was
+     * not removed, or was added again: printing it again would duplicate it.
+     *
+     * @param addedTextElement the text element of the added node
+     * @return the comment to print again, or {@code null} when the added node has no such comment
+     */
+    private Comment unprintedComment(TextElement addedTextElement) {
+        if (!(addedTextElement instanceof ChildTextElement)) {
+            return null;
+        }
+        Node addedNode = ((ChildTextElement) addedTextElement).getChild();
+        Optional<Comment> comment = addedNode.getComment();
+        if (!comment.isPresent() || !comment.get().hasRange() || holdsComment(nodeText, comment.get())) {
+            return null;
+        }
+        return comment.get();
+    }
+
+    /**
+     * Returns true when the given text, or the text of a node it contains, holds the given comment. A comment of the
+     * source is identified by its range: an element of a text is part of the comment when its range is inside the
+     * range of the comment.
+     */
+    private static boolean holdsComment(NodeText text, Comment comment) {
+        if (!comment.hasRange()) {
+            return false;
+        }
+        for (TextElement element : text.getElements()) {
+            if (element.isComment()
+                    && element.getRange().isPresent()
+                    && comment.getRange().get().contains(element.getRange().get())) {
+                return true;
+            }
+            // The comment can be written inside a child of the node, like in the type written in front of the
+            // variables of a declaration
+            if (element instanceof ChildTextElement) {
+                Node child = ((ChildTextElement) element).getChild();
+                if (child.hasRange()
+                        && child.getRange().get().contains(comment.getRange().get())
+                        && LexicalPreservingPrinter.isAvailableOn(child)
+                        && holdsComment(LexicalPreservingPrinter.getOrCreateNodeText(child), comment)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Prints again, before the element added at the given position, the comment attached to that element (see
+     * {@link #unprintedComment(TextElement)}). Nothing is done when the comment is {@code null}, or when the position
+     * is not at the beginning of the content of a line: a comment is printed on a line of its own.
+     *
+     * <p>The comment is printed at the position, followed by a line separator. Removing the node kept the line
+     * separator that ended the line of its comment in the source; when that line separator is at the position it is
+     * kept as the line separator of the comment, instead of adding one.
+     *
+     * @param comment the comment to print again, or {@code null}
+     * @param position the position of the added element
+     * @param indentationFollows true when the indentation of the added element follows the position and is added
+     *     after the element, as it is the case when the element is placed behind a comment
+     * @return the position of the added element
+     */
+    private int printCommentAgain(Comment comment, int position, boolean indentationFollows) {
+        if (comment == null) {
+            return position;
+        }
+        int lineStart = position;
+        while (lineStart > 0 && originalElements.get(lineStart - 1).isSpaceOrTab()) {
+            lineStart--;
+        }
+        if (lineStart == 0 || !originalElements.get(lineStart - 1).isNewline()) {
+            return position;
+        }
+        List<TokenTextElement> indentation = new ArrayList<>();
+        StringBuilder lineIndentation = new StringBuilder();
+        if (indentationFollows) {
+            // The comment is printed after the indentation of the line, which follows the position
+            while (position < originalElements.size()
+                    && originalElements.get(position).isSpaceOrTab()) {
+                lineIndentation.append(((TokenTextElement) originalElements.get(position)).getText());
+                position++;
+            }
+        } else {
+            // The added element is placed on the line following the comment, with the same indentation
+            for (TextElement element : originalElements.subList(lineStart, position)) {
+                TokenTextElement token = (TokenTextElement) element;
+                indentation.add(new TokenTextElement(token.getTokenKind(), token.getText()));
+                lineIndentation.append(token.getText());
+            }
+        }
+        for (TokenTextElement element :
+                LexicalPreservingPrinter.commentTokens(comment, lineIndentation.toString())) {
+            nodeText.addElement(position++, element);
+        }
+        if (position < originalElements.size() && endsLineOfComment(originalElements.get(position), comment)) {
+            position++;
+        } else {
+            nodeText.addElement(position++, new TokenTextElement(TokenTypes.eolTokenKind()));
+        }
+        for (TokenTextElement element : indentation) {
+            nodeText.addElement(position++, element);
+        }
+        return position;
+    }
+
+    /**
+     * Returns true when the given element is the line separator that ended the line of the given comment in the source.
+     */
+    private static boolean endsLineOfComment(TextElement element, Comment comment) {
+        if (!element.isNewline() || !comment.hasRange()) {
+            return false;
+        }
+        Optional<Range> separator = element.getRange();
+        if (!separator.isPresent()) {
+            return false;
+        }
+        Position end = comment.getRange().get().end;
+        Position begin = separator.get().begin;
+        return begin.line == end.line && begin.column > end.column;
     }
 
     /*
