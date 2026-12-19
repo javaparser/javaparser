@@ -95,6 +95,26 @@ public class Issue4376Test extends AbstractLexicalPreservingTest {
     }
 
     @Test
+    void removingAndReaddingTheOnlyStatementPrintsItsCommentBehindTheCommentThatStayed() {
+        // The first comment line stays in the text of the block when the statement is removed. The second one is the
+        // comment of the statement: it is removed with it and has to be printed again, behind the first one.
+        String code = "class A{\n"
+                + "    void f(){\n"
+                + "        // first comment\n"
+                + "        // second comment\n"
+                + "        int c = 3;\n"
+                + "    }\n"
+                + "}\n";
+        considerCode(code);
+
+        BlockStmt block = cu.findFirst(BlockStmt.class).get();
+        Statement last = block.getStatements().removeLast();
+        block.addStatement(last);
+
+        assertEqualsStringIgnoringEol(code, LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
     void commentOfANodeAddedInTheMiddleOfALineIsNotPrintedOnALineOfItsOwn() {
         considerCode("class A{\n" + "    void m(/* p */int p, int q) {}\n" + "}\n");
 
