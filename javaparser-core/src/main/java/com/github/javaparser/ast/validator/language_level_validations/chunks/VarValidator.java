@@ -52,20 +52,19 @@ public class VarValidator implements TypedValidator<VarType> {
         if (node.hasParentNode() && node.getParentNode().get() instanceof TypePatternExpr) {
             return;
         }
+        // Java 11's var in lambda's. A lambda parameter can sit inside the initializer of
+        // a variable declarator, so the lambda parameter position must be checked before
+        // any enclosing declarator is considered.
+        if (isLambdaParameterType(node)) {
+            if (!varAllowedInLambdaParameters) {
+                reportIllegalPosition(node, reporter);
+            }
+            return;
+        }
         // All allowed locations are within a VariableDeclaration inside a VariableDeclarationExpr inside something
         // else.
         Optional<VariableDeclarator> variableDeclarator = node.findAncestor(VariableDeclarator.class);
         if (!variableDeclarator.isPresent()) {
-            // Java 11's var in lambda's
-            if (varAllowedInLambdaParameters) {
-                boolean valid = node.findAncestor(Parameter.class)
-                        .flatMap(Node::getParentNode)
-                        .map((Node p) -> p instanceof LambdaExpr)
-                        .orElse(false);
-                if (valid) {
-                    return;
-                }
-            }
             reportIllegalPosition(node, reporter);
             return;
         }
@@ -121,5 +120,12 @@ public class VarValidator implements TypedValidator<VarType> {
 
     private void reportIllegalPosition(VarType n, ProblemReporter reporter) {
         reporter.report(n, "\"var\" is not allowed here.");
+    }
+
+    private boolean isLambdaParameterType(VarType node) {
+        return node.findAncestor(Parameter.class)
+                .flatMap(Node::getParentNode)
+                .map((Node p) -> p instanceof LambdaExpr)
+                .orElse(false);
     }
 }
