@@ -399,7 +399,8 @@ public class LexicalPreservingPrinter {
 
         private List<TokenTextElement> makeCommentTokens(Comment newComment) {
             List<TokenTextElement> tokens = new ArrayList<>();
-            if (newComment.isJavadocComment()) {
+            // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is made of line comment tokens
+            if (newComment.isTraditionalJavadocComment()) {
                 TokenTextElement t = new TokenTextElement(
                         JAVADOC_COMMENT, newComment.getHeader() + newComment.getContent() + newComment.getFooter());
                 tokens.add(t);
