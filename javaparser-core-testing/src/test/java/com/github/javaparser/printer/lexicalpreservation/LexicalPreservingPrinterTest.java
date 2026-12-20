@@ -767,7 +767,8 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         cu.getClassByName("ASimpleClass").get().setName("MyRenamedClass");
         MethodDeclaration setter = cu.getClassByName("MyRenamedClass").get().addMethod("setAField", PUBLIC);
         assertEquals(
-                "public void setAField() {" + LineSeparator.SYSTEM + "    }", LexicalPreservingPrinter.print(setter));
+                "public void setAField() {" + cu.getLineEndingStyleOrDefault(LineSeparator.SYSTEM) + "    }",
+                LexicalPreservingPrinter.print(setter));
     }
 
     @Test
