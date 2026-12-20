@@ -1104,12 +1104,12 @@ public class ConcreteSyntaxModel {
                         token(GeneratedJavaParserConstants.LBRACKET),
                         child(ObservableProperty.DIMENSION),
                         token(GeneratedJavaParserConstants.RBRACKET)));
+        // The line breaks that end the package declaration lie outside its range: they belong to the compilation
+        // unit, together with any comment that follows the semicolon on the same line.
         concreteSyntaxModelByClass.put(
                 CompilationUnit.class,
                 sequence(
                         comment(),
-                        // The line breaks that end the package declaration lie outside its range: they belong to the
-                        // compilation unit, together with any comment that follows the semicolon on the same line.
                         conditional(
                                 ObservableProperty.PACKAGE_DECLARATION,
                                 IS_PRESENT,
