@@ -1245,7 +1245,20 @@ public class Difference {
                             .map(range ->
                                     range.isBefore(addedTextElement.getRange().get()))
                             .orElse(false);
-            if (sufficientTokensRemainToSkip && currentIsAComment && commentIsBeforeAddedElement) {
+            int afterTrailingComment = indexAfterTrailingCommentOnSameLine();
+            if (addedTextElement.isChild() && afterTrailingComment > originalIndex) {
+                /*
+                 * The insertion point is right after an element that is followed by a trailing
+                 * comment on the same line, for example {@code package foo; // comment} when a
+                 * first import is added. Inserting here would put the new element on that line
+                 * and push the comment to the next line, so insert after the comment and the
+                 * line breaks that follow it instead, keeping any blank line before the new
+                 * element.
+                 */
+                originalIndex = afterTrailingComment;
+                nodeText.addElement(originalIndex, addedTextElement);
+                originalIndex++;
+            } else if (sufficientTokensRemainToSkip && currentIsAComment && commentIsBeforeAddedElement) {
                 // Need to get behind the comment:
                 // FIXME: Why 2? This comment and the next newline?
                 originalIndex += 2;
@@ -1304,6 +1317,40 @@ public class Difference {
             }
         }
         diffIndex++;
+    }
+
+    /*
+     * If the elements starting at originalIndex are spaces or tabs, then a comment, then one or
+     * more line breaks and then a child element, and the element before originalIndex is on the
+     * same line (so the comment trails that element), returns the index just after those line
+     * breaks. Otherwise returns originalIndex.
+     */
+    private int indexAfterTrailingCommentOnSameLine() {
+        if (originalIndex == 0 || originalElements.get(originalIndex - 1).isNewline()) {
+            return originalIndex;
+        }
+        int index = originalIndex;
+        while (index < originalElements.size() && originalElements.get(index).isSpaceOrTab()) {
+            index++;
+        }
+        if (index >= originalElements.size() || !originalElements.get(index).isComment()) {
+            return originalIndex;
+        }
+        index++;
+        if (index >= originalElements.size() || !originalElements.get(index).isNewline()) {
+            return originalIndex;
+        }
+        while (index < originalElements.size() && originalElements.get(index).isNewline()) {
+            index++;
+        }
+        int next = index;
+        while (next < originalElements.size() && originalElements.get(next).isSpaceOrTab()) {
+            next++;
+        }
+        if (next >= originalElements.size() || !originalElements.get(next).isChild()) {
+            return originalIndex;
+        }
+        return index;
     }
 
     /*
