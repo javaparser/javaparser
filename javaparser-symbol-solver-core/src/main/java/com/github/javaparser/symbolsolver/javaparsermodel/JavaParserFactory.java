@@ -163,9 +163,15 @@ public class JavaParserFactory {
             }
         }
         final Node parentNode = demandParentNode(node);
+        if (node instanceof ClassOrInterfaceType
+                && parentNode instanceof ObjectCreationExpr
+                && ((ObjectCreationExpr) parentNode).getType() == node) {
+            // The instantiated type and its arguments are outside the anonymous class body (JLS 6.3).
+            return new ObjectCreationContext((ObjectCreationExpr) parentNode, typeSolver);
+        }
         if (node instanceof ClassOrInterfaceType && isInExtendsImplementsOrPermitsClause(node, parentNode)) {
             // The member types of the declaration are not in scope in its extends, implements and permits
-            // clauses (JLS 6.3), so the body of the declaration must not be searched: use a limited context.
+            // clauses (JLS 6.3, #5254), so the body of the declaration must not be searched: use a limited context.
             return new TypeDeclarationExtendsContext((TypeDeclaration<?>) parentNode, typeSolver);
         }
         return getContext(parentNode, typeSolver);
