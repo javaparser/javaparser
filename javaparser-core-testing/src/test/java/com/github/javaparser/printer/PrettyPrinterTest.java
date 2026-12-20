@@ -34,6 +34,7 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
+import com.github.javaparser.ast.comments.MarkdownComment;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.type.PrimitiveType;
@@ -699,6 +700,15 @@ class PrettyPrinterTest {
 
         CompilationUnit cu = parser.parse(code);
         assertEqualsStringIgnoringEol(code, new DefaultPrettyPrinter().print(cu));
+    }
+
+    @Test
+    public void testMarkdownCommentBuiltInCode() {
+        CompilationUnit cu = parser.parse("class A {\n    int a;\n}\n");
+        cu.findFirst(FieldDeclaration.class).get().setComment(new MarkdownComment("/// Doc.\n/// Two."));
+
+        assertEqualsStringIgnoringEol(
+                "class A {\n\n    /// Doc.\n    /// Two.\n    int a;\n}\n", new DefaultPrettyPrinter().print(cu));
     }
 
     @Test

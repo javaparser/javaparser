@@ -1841,16 +1841,11 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
                 n.getContent(),
                 getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
         String[] lines = commentContent.split("\\R");
-        for (int i = 0; i < (lines.length - 1); i++) {
-            printer.print(n.getHeader());
-            printer.print(lines[i]);
-            // Avoids introducing indentation in markdown comments. ie: do not use println() as it would trigger
-            // indentation
-            // at the next print call.
-            printer.print(getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asValue());
+        for (String line : lines) {
+            // The following lines of a parsed Markdown comment carry the indentation of the source, while a
+            // comment built in code has none. Strip it and let the printer indent every line the same way.
+            printer.println(n.getHeader() + line.replaceFirst("^[ \\t]+", ""));
         }
-        printer.print(n.getHeader());
-        printer.println(lines[lines.length - 1]);
     }
 
     @Override
