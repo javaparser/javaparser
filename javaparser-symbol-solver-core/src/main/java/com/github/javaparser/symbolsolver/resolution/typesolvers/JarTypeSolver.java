@@ -154,7 +154,8 @@ public class JarTypeSolver implements TypeSolver {
     /**
      * Utility function to dump the input stream into a temporary file.
      *
-     * This file is readable only by the current user and will be deleted when the virtual machine terminates.
+     * This file is readable only by the current user on POSIX file systems and will be deleted when the virtual
+     * machine terminates.
      *
      * @param inputStream The input to be dumped.
      *
