@@ -38,6 +38,7 @@ import com.github.javaparser.printer.concretesyntaxmodel.CsmElement;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
+import com.github.javaparser.utils.LineSeparator;
 import java.util.*;
 
 /**
@@ -1208,7 +1209,10 @@ public class Difference {
             if (addedTextElement.isNewline()) {
                 used = true;
             }
-            nodeText.addElement(originalIndex++, new TokenTextElement(TokenTypes.eolTokenKind()));
+            LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+            nodeText.addElement(
+                    originalIndex++,
+                    new TokenTextElement(TokenTypes.eolTokenKind(lineSeparator), lineSeparator.asRawString()));
             // This remove the space in "{ }" when adding a new line
             while (originalIndex >= 2 && originalElements.get(originalIndex - 2).isSpaceOrTab()) {
                 originalElements.remove(originalIndex - 2);
