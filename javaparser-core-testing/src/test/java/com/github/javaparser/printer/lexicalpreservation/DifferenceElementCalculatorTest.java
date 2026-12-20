@@ -119,10 +119,12 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
                         element, cu, ObservableProperty.PACKAGE_DECLARATION, null, packageDeclaration);
         List<DifferenceElement> differenceElements =
                 new DifferenceElementCalculator().calculate(csmOriginal, csmChanged);
-        assertEquals(3, differenceElements.size());
+        assertEquals(5, differenceElements.size());
         assertEquals(added(new CsmChild(packageDeclaration)), differenceElements.get(0));
-        assertEquals(kept(new CsmChild(cu.getType(0))), differenceElements.get(1));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(2));
+        assertEquals(added(new CsmToken(eolTokenKind())), differenceElements.get(1));
+        assertEquals(added(new CsmToken(eolTokenKind())), differenceElements.get(2));
+        assertEquals(kept(new CsmChild(cu.getType(0))), differenceElements.get(3));
+        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(4));
     }
 
     @Test

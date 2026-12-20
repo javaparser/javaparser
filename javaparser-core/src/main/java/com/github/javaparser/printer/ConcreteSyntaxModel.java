@@ -1104,11 +1104,16 @@ public class ConcreteSyntaxModel {
                         token(GeneratedJavaParserConstants.LBRACKET),
                         child(ObservableProperty.DIMENSION),
                         token(GeneratedJavaParserConstants.RBRACKET)));
+        // The line breaks that end the package declaration lie outside its range: they belong to the compilation
+        // unit, together with any comment that follows the semicolon on the same line.
         concreteSyntaxModelByClass.put(
                 CompilationUnit.class,
                 sequence(
                         comment(),
-                        child(ObservableProperty.PACKAGE_DECLARATION),
+                        conditional(
+                                ObservableProperty.PACKAGE_DECLARATION,
+                                IS_PRESENT,
+                                sequence(child(ObservableProperty.PACKAGE_DECLARATION), newline(), newline())),
                         list(ObservableProperty.IMPORTS, newline(), none(), sequence(newline(), newline())),
                         list(TYPES, newline(), newline(), none(), newline()),
                         child(ObservableProperty.MODULE),
@@ -1145,8 +1150,6 @@ public class ConcreteSyntaxModel {
                         space(),
                         child(ObservableProperty.NAME),
                         semicolon(),
-                        newline(),
-                        newline(),
                         orphanCommentsEnding()));
         // /
         // / Module info

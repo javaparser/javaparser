@@ -53,8 +53,7 @@ class CompilationUnitTransformationsTest extends AbstractLexicalPreservingTest {
     void replacingPackageDeclaration() {
         considerCode("package foo.bar; class A {}");
         cu.setPackageDeclaration(new PackageDeclaration(new Name(new Name("foo2"), "baz")));
-        assertTransformedToString(
-                "package foo2.baz;" + LineSeparator.SYSTEM + LineSeparator.SYSTEM + " class A {}", cu);
+        assertTransformedToString("package foo2.baz; class A {}", cu);
     }
 
     // imports

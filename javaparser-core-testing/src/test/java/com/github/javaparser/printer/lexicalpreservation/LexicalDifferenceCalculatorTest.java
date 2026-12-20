@@ -72,10 +72,12 @@ class LexicalDifferenceCalculatorTest extends AbstractLexicalPreservingTest {
         LexicalDifferenceCalculator.CalculatedSyntaxModel csmChanged = new LexicalDifferenceCalculator()
                 .calculatedSyntaxModelAfterPropertyChange(
                         element, cu, ObservableProperty.PACKAGE_DECLARATION, null, packageDeclaration);
-        assertEquals(3, csmChanged.elements.size());
+        assertEquals(5, csmChanged.elements.size());
         assertEquals(new CsmChild(packageDeclaration), csmChanged.elements.get(0));
-        assertEquals(new CsmChild(cu.getType(0)), csmChanged.elements.get(1));
+        assertEquals(new CsmToken(eolTokenKind()), csmChanged.elements.get(1));
         assertEquals(new CsmToken(eolTokenKind()), csmChanged.elements.get(2));
+        assertEquals(new CsmChild(cu.getType(0)), csmChanged.elements.get(3));
+        assertEquals(new CsmToken(eolTokenKind()), csmChanged.elements.get(4));
     }
 
     @Test
