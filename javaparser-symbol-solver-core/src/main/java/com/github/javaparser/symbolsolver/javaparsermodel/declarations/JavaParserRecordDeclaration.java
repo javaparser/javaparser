@@ -420,17 +420,26 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
     /**
      * This method returns both the explicit methods declared in the record and the implicit getter
      * methods for the record parameters. This is done for consistency across the various models.
+     * As stated in JLS 21 §8.10.3, an accessor is declared implicitly only for a record component
+     * whose accessor is not declared explicitly.
      */
     @Override
     public Set<ResolvedMethodDeclaration> getDeclaredMethods() {
         Set<ResolvedMethodDeclaration> methods = new HashSet<>();
+        Set<String> parameterlessMethodNames = new HashSet<>();
         for (BodyDeclaration<?> member : wrappedNode.getMembers()) {
             if (member instanceof MethodDeclaration) {
-                methods.add(new JavaParserMethodDeclaration((MethodDeclaration) member, typeSolver));
+                MethodDeclaration method = (MethodDeclaration) member;
+                methods.add(new JavaParserMethodDeclaration(method, typeSolver));
+                if (method.getParameters().isEmpty()) {
+                    parameterlessMethodNames.add(method.getNameAsString());
+                }
             }
         }
         for (Parameter parameter : wrappedNode.getParameters()) {
-            methods.add(new ImplicitGetterMethod(parameter, wrappedNode, typeSolver));
+            if (!parameterlessMethodNames.contains(parameter.getNameAsString())) {
+                methods.add(new ImplicitGetterMethod(parameter, wrappedNode, typeSolver));
+            }
         }
         return methods;
     }
