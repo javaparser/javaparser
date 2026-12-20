@@ -40,9 +40,11 @@ import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
@@ -350,6 +352,82 @@ public class JavaParserRecordDeclarationTest {
         ResolvedMethodDeclaration implicitSMethod = sortedMethods.get(2);
         assertEquals("s", implicitSMethod.getName());
         assertEquals("Test.s", implicitSMethod.getQualifiedName());
+    }
+
+    /**
+     * JLS 21 §8.10.3: an accessor method is declared implicitly only for a record component whose
+     * accessor is not declared explicitly.
+     */
+    @Test
+    @EnabledForJreRange(min = org.junit.jupiter.api.condition.JRE.JAVA_14)
+    void testGetDeclaredMethodsDoesNotDuplicateExplicitAccessor() {
+        ParseResult<CompilationUnit> x = javaParser.parse("record Test(String s, Integer i) {\n"
+                + "    public String s() {\n"
+                + "        return s;\n"
+                + "    }\n"
+                + "}");
+        RecordDeclaration recordDeclaration =
+                x.getResult().get().findFirst(RecordDeclaration.class).get();
+
+        List<ResolvedMethodDeclaration> sortedMethods = recordDeclaration.resolve().getDeclaredMethods().stream()
+                .sorted(Comparator.comparing(ResolvedDeclaration::getName))
+                .collect(Collectors.toList());
+
+        assertEquals(2, sortedMethods.size());
+        assertEquals("i", sortedMethods.get(0).getName());
+        assertInstanceOf(JavaParserRecordDeclaration.ImplicitGetterMethod.class, sortedMethods.get(0));
+        assertEquals("s", sortedMethods.get(1).getName());
+        assertInstanceOf(JavaParserMethodDeclaration.class, sortedMethods.get(1));
+    }
+
+    /**
+     * JLS 21 §8.10.3: only a method with an empty formal parameter list is the accessor of a record
+     * component, so an overload taking parameters does not replace the implicit accessor.
+     */
+    @Test
+    @EnabledForJreRange(min = org.junit.jupiter.api.condition.JRE.JAVA_14)
+    void testGetDeclaredMethodsKeepsImplicitAccessorBesideOverload() {
+        ParseResult<CompilationUnit> x = javaParser.parse("record Test(String s) {\n"
+                + "    public String s(String prefix) {\n"
+                + "        return prefix + s;\n"
+                + "    }\n"
+                + "}");
+        RecordDeclaration recordDeclaration =
+                x.getResult().get().findFirst(RecordDeclaration.class).get();
+
+        List<String> signatures = recordDeclaration.resolve().getDeclaredMethods().stream()
+                .map(ResolvedMethodDeclaration::getSignature)
+                .sorted()
+                .collect(Collectors.toList());
+
+        assertEquals(Arrays.asList("s()", "s(java.lang.String)"), signatures);
+    }
+
+    /**
+     * A call to an explicitly declared accessor resolves to that declaration, never to an implicit one.
+     */
+    @Test
+    @EnabledForJreRange(min = org.junit.jupiter.api.condition.JRE.JAVA_14)
+    void testExplicitAccessorResolution() {
+        ParseResult<CompilationUnit> cu = javaParser.parse("record Test(int x) {\n"
+                + "    public int x() {\n"
+                + "        return 42;\n"
+                + "    }\n"
+                + "    static int use(Test t) {\n"
+                + "        return t.x();\n"
+                + "    }\n"
+                + "}");
+        MethodDeclaration explicitAccessor = cu.getResult()
+                .get()
+                .getRecordByName("Test")
+                .get()
+                .getMethodsByName("x")
+                .get(0);
+
+        ResolvedMethodDeclaration resolvedCall =
+                cu.getResult().get().findFirst(MethodCallExpr.class).get().resolve();
+
+        assertEquals(Optional.of(explicitAccessor), resolvedCall.toAst());
     }
 
     @Test
