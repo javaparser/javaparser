@@ -378,8 +378,8 @@ public class LexicalPreservingPrinter {
             // comment built in code has none. Give every following line the indentation of the commented node.
             String content =
                     comment.getContent()
-                            .replaceFirst("^[ \t]+", "")
-                            .replaceAll("(\r\n|\r|\n)[ \t]*(?=\S)", "$1" + indentation);
+                            .replaceFirst("^[ \\t]+", "")
+                            .replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation);
             for (int i = 0; i < content.length(); i++) {
                 if (content.charAt(i) == '/') {
                     int commentStart = i;
@@ -557,7 +557,7 @@ public class LexicalPreservingPrinter {
                 matchingTokens = new ArrayList<>();
                 ArrayList<TextElement> maybeMatchingTokens = new ArrayList<>();
                 boolean inMatch = false;
-                String oldContent = oldValue.asMarkdownComment().getContent().replaceFirst("^[ \t]+", "");
+                String oldContent = oldValue.asMarkdownComment().getContent().replaceFirst("^[ \\t]+", "");
                 List<TextElement> textElements = nodeText.getElements();
                 for (TextElement textElement : textElements) {
                     if (inMatch) {
