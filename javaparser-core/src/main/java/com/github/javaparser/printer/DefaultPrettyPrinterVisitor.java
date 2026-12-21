@@ -1837,10 +1837,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) {
             return;
         }
-        final String commentContent = normalizeEolInTextBlock(
-                n.getContent(),
-                getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
-        String[] lines = commentContent.split("\\R");
+        String[] lines = n.getContent().split("\\R");
         for (String line : lines) {
             // The following lines of a parsed Markdown comment carry the indentation of the source, while a
             // comment built in code has none. Strip it and let the printer indent every line the same way.

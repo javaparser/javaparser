@@ -384,7 +384,10 @@ public class LexicalPreservingPrinter {
             ArrayList<TokenTextElement> tokens = new ArrayList<>();
             // The following lines of a parsed Markdown comment carry the indentation of the source, while a
             // comment built in code has none. Give every following line the indentation of the commented node.
-            String content = comment.getContent().replaceAll("(\\r\\n|\\r|\\n)[ \\t]*", "$1" + indentation);
+            String content =
+                    comment.getContent()
+                            .replaceFirst("^[ \\t]+", "")
+                            .replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation);
             for (int i = 0; i < content.length(); i++) {
                 if (content.charAt(i) == '/') {
                     int commentStart = i;

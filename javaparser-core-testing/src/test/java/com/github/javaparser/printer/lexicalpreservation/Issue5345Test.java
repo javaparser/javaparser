@@ -73,4 +73,24 @@ class Issue5345Test extends AbstractLexicalPreservingTest {
 
         assertEqualsStringIgnoringEol("class A {\n    int a;\n}\n", LexicalPreservingPrinter.print(cu));
     }
+
+    @Test
+    void markdownCommentWithIndentationBeforeFirstLine() {
+        considerCode("class A {\n    int a;\n}\n");
+        FieldDeclaration field = cu.findFirst(FieldDeclaration.class).get();
+        field.setComment(new MarkdownComment("  /// Doc.\n/// Two."));
+
+        assertEqualsStringIgnoringEol(
+                "class A {\n    /// Doc.\n    /// Two.\n    int a;\n}\n", LexicalPreservingPrinter.print(cu));
+    }
+
+    @Test
+    void markdownCommentEndingWithLineBreak() {
+        considerCode("class A {\n    int a;\n}\n");
+        FieldDeclaration field = cu.findFirst(FieldDeclaration.class).get();
+        field.setComment(new MarkdownComment("/// Doc.\n"));
+
+        assertEqualsStringIgnoringEol(
+                "class A {\n    /// Doc.\n    int a;\n}\n", LexicalPreservingPrinter.print(cu));
+    }
 }
