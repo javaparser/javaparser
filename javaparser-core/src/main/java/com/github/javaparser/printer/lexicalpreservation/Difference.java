@@ -27,6 +27,8 @@ import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.JavaToken;
 import com.github.javaparser.JavaToken.Kind;
 import com.github.javaparser.TokenTypes;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.comments.Comment;
@@ -1249,7 +1251,43 @@ public class Difference {
                             .map(range ->
                                     range.isBefore(addedTextElement.getRange().get()))
                             .orElse(false);
-            if (sufficientTokensRemainToSkip && currentIsAComment && commentIsBeforeAddedElement) {
+            int nextChildOnSameLineIndex = indexOfNextChildOnSameLine(addedTextElement);
+            if (nextChildOnSameLineIndex >= 0) {
+                /*
+                 * An import is being added right after another child element (for example the
+                 * package declaration) while the following child element (for example the first
+                 * type) is on the same line, as in {@code package foo; class A {}}. The added
+                 * elements only carry the line breaks that follow the import, so without this
+                 * the import would be printed on the package line and the space that separated
+                 * the package declaration from the type would end up before the type. Drop the
+                 * spaces or tabs between the two child elements (keeping a comment with the
+                 * preceding element) and put a blank line before the import instead.
+                 */
+                List<TextElement> kept = new ArrayList<>();
+                for (int i = originalIndex; i < nextChildOnSameLineIndex; i++) {
+                    TextElement element = originalElements.get(i);
+                    if (element.isComment()) {
+                        if (i > originalIndex && originalElements.get(i - 1).isSpaceOrTab()) {
+                            kept.add(new TokenTextElement(GeneratedJavaParserConstants.SPACE, " "));
+                        }
+                        kept.add(element);
+                    }
+                }
+                originalElements
+                        .subList(originalIndex, nextChildOnSameLineIndex)
+                        .clear();
+                for (TextElement element : kept) {
+                    nodeText.addElement(originalIndex++, element);
+                }
+                LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+                nodeText.addElement(
+                        originalIndex++,
+                        new TokenTextElement(TokenTypes.eolTokenKind(lineSeparator), lineSeparator.asRawString()));
+                nodeText.addElement(
+                        originalIndex++,
+                        new TokenTextElement(TokenTypes.eolTokenKind(lineSeparator), lineSeparator.asRawString()));
+                nodeText.addElement(originalIndex++, addedTextElement);
+            } else if (sufficientTokensRemainToSkip && currentIsAComment && commentIsBeforeAddedElement) {
                 // Need to get behind the comment:
                 // FIXME: Why 2? This comment and the next newline?
                 originalIndex += 2;
@@ -1308,6 +1346,36 @@ public class Difference {
             }
         }
         diffIndex++;
+    }
+
+    /*
+     * If an import declaration is being added to a compilation unit right after a child element
+     * and the next child element follows on the same line (only spaces, tabs and at most one
+     * comment in between), returns the index of that next child element. Otherwise returns -1.
+     */
+    private int indexOfNextChildOnSameLine(TextElement addedTextElement) {
+        if (!(node instanceof CompilationUnit)
+                || !addedTextElement.isChild()
+                || !(((ChildTextElement) addedTextElement).getChild() instanceof ImportDeclaration)
+                || originalIndex == 0
+                || !originalElements.get(originalIndex - 1).isChild()) {
+            return -1;
+        }
+        int index = originalIndex;
+        while (index < originalElements.size() && originalElements.get(index).isSpaceOrTab()) {
+            index++;
+        }
+        if (index < originalElements.size() && originalElements.get(index).isComment()) {
+            index++;
+            while (index < originalElements.size()
+                    && originalElements.get(index).isSpaceOrTab()) {
+                index++;
+            }
+        }
+        if (index < originalElements.size() && originalElements.get(index).isChild()) {
+            return index;
+        }
+        return -1;
     }
 
     /*
