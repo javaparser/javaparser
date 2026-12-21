@@ -1169,13 +1169,14 @@ public class ConcreteSyntaxModel {
                         token(GeneratedJavaParserConstants.LBRACE),
                         newline(),
                         indent(),
-                        list(ObservableProperty.DIRECTIVES),
+                        list(ObservableProperty.DIRECTIVES, newline(), none(), newline()),
                         unindent(),
                         token(GeneratedJavaParserConstants.RBRACE),
                         newline()));
         concreteSyntaxModelByClass.put(
                 ModuleExportsDirective.class,
                 sequence(
+                        comment(),
                         token(GeneratedJavaParserConstants.EXPORTS),
                         space(),
                         child(ObservableProperty.NAME),
@@ -1184,11 +1185,11 @@ public class ConcreteSyntaxModel {
                                 sequence(comma(), space()),
                                 sequence(space(), token(GeneratedJavaParserConstants.TO), space()),
                                 none()),
-                        semicolon(),
-                        newline()));
+                        semicolon()));
         concreteSyntaxModelByClass.put(
                 ModuleOpensDirective.class,
                 sequence(
+                        comment(),
                         token(GeneratedJavaParserConstants.OPENS),
                         space(),
                         child(ObservableProperty.NAME),
@@ -1197,11 +1198,11 @@ public class ConcreteSyntaxModel {
                                 sequence(comma(), space()),
                                 sequence(space(), token(GeneratedJavaParserConstants.TO), space()),
                                 none()),
-                        semicolon(),
-                        newline()));
+                        semicolon()));
         concreteSyntaxModelByClass.put(
                 ModuleProvidesDirective.class,
                 sequence(
+                        comment(),
                         token(GeneratedJavaParserConstants.PROVIDES),
                         space(),
                         child(ObservableProperty.NAME),
@@ -1210,25 +1211,24 @@ public class ConcreteSyntaxModel {
                                 sequence(comma(), space()),
                                 sequence(space(), token(GeneratedJavaParserConstants.WITH), space()),
                                 none()),
-                        semicolon(),
-                        newline()));
+                        semicolon()));
         concreteSyntaxModelByClass.put(
                 ModuleRequiresDirective.class,
                 sequence(
+                        comment(),
                         token(GeneratedJavaParserConstants.REQUIRES),
                         space(),
                         modifiers(),
                         child(ObservableProperty.NAME),
-                        semicolon(),
-                        newline()));
+                        semicolon()));
         concreteSyntaxModelByClass.put(
                 ModuleUsesDirective.class,
                 sequence(
+                        comment(),
                         token(GeneratedJavaParserConstants.USES),
                         space(),
                         child(ObservableProperty.NAME),
-                        semicolon(),
-                        newline()));
+                        semicolon()));
         List<String> unsupportedNodeClassNames = JavaParserMetaModel.getNodeMetaModels().stream()
                 .filter(c -> !c.isAbstract()
                         && !Comment.class.isAssignableFrom(c.getType())
