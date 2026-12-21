@@ -47,6 +47,7 @@ import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmToken;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
+import com.github.javaparser.utils.LineSeparator;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -153,19 +154,19 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
         assertEquals(kept(new CsmChild(annotationDeclaration.getName())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(spaceTokenKind())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.LBRACE)), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(0))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(1))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(2))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(3))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(4))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(5))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.RBRACE)), differenceElements.get(i++));
         assertEquals(i, differenceElements.size());
     }
@@ -196,19 +197,19 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
         assertEquals(added(new CsmChild(newName)), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(spaceTokenKind())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.LBRACE)), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(0))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(1))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(2))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(3))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(4))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(5))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.RBRACE)), differenceElements.get(i++));
         assertEquals(i, differenceElements.size());
     }
@@ -236,19 +237,19 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
         assertEquals(kept(new CsmChild(annotationDeclaration.getName())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(spaceTokenKind())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.LBRACE)), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(0))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(1))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(2))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(3))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(4))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(5))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.RBRACE)), differenceElements.get(i++));
         assertEquals(i, differenceElements.size());
     }
@@ -279,19 +280,19 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
         assertEquals(kept(new CsmChild(annotationDeclaration.getName())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(spaceTokenKind())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.LBRACE)), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(0))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(1))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(2))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(3))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(4))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(5))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.RBRACE)), differenceElements.get(i++));
         assertEquals(i, differenceElements.size());
     }
@@ -322,19 +323,19 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
         assertEquals(kept(new CsmChild(annotationDeclaration.getName())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(spaceTokenKind())), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.LBRACE)), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(0))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(1))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(2))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(3))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(4))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmChild(annotationDeclaration.getMember(5))), differenceElements.get(i++));
-        assertEquals(kept(new CsmToken(eolTokenKind())), differenceElements.get(i++));
+        assertEquals(kept(eol()), differenceElements.get(i++));
         assertEquals(kept(new CsmToken(GeneratedJavaParserConstants.RBRACE)), differenceElements.get(i++));
         assertEquals(i, differenceElements.size());
     }
@@ -522,5 +523,12 @@ class DifferenceElementCalculatorTest extends AbstractLexicalPreservingTest {
     private MethodDeclaration considerMd(String code) {
         considerCode("class A { " + code + " }");
         return (MethodDeclaration) cu.getType(0).getMembers().get(0);
+    }
+
+    /*
+     * Returns the end of line token expected for the code under test: the line separator of its source.
+     */
+    private CsmElement eol() {
+        return CsmElement.newline(cu.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
     }
 }

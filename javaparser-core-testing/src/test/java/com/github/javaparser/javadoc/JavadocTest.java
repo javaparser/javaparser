@@ -44,6 +44,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class JavadocTest {
 
+    /** A line separator different from the system one, so that the tests using it fail on every platform. */
+    private static final String OTHER_EOL = "\n".equals(System.lineSeparator()) ? "\r\n" : "\n";
+
     private final JavaParserAdapter parser = StaticJavaParser.newParserAdapter();
 
     @Test
@@ -84,6 +87,26 @@ class JavadocTest {
                 new TraditionalJavadocComment("" + LineSeparator.SYSTEM + "\t\t * first line" + LineSeparator.SYSTEM
                         + "\t\t * second line" + LineSeparator.SYSTEM + "\t\t "),
                 javadoc.toComment("\t\t"));
+    }
+
+    @Test
+    void toCommentForJavadocWithDescriptionLinesSeparatedByAnotherLineSeparator() {
+        Javadoc javadoc = new Javadoc(JavadocDescription.parseText("first line" + OTHER_EOL + "second line"));
+        assertEquals(
+                new TraditionalJavadocComment("" + LineSeparator.SYSTEM + " * first line" + LineSeparator.SYSTEM
+                        + " * second line" + LineSeparator.SYSTEM + " "),
+                javadoc.toComment());
+    }
+
+    @Test
+    void toCommentWithLineSeparator() {
+        Javadoc javadoc =
+                new Javadoc(JavadocDescription.parseText("first line" + LineSeparator.SYSTEM + "second line"));
+        javadoc.addBlockTag("foo", "something useful");
+        assertEquals(
+                new TraditionalJavadocComment("" + OTHER_EOL + "\t * first line" + OTHER_EOL + "\t * second line"
+                        + OTHER_EOL + "\t * " + OTHER_EOL + "\t * @foo something useful" + OTHER_EOL + "\t "),
+                javadoc.toComment("\t", LineSeparator.lookup(OTHER_EOL).get()));
     }
 
     @Test
