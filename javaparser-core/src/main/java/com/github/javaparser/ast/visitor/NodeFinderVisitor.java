@@ -948,8 +948,8 @@ public class NodeFinderVisitor extends VoidVisitorAdapter<Range> {
             n.getPattern().get().accept(this, arg);
             if (selectedNode != null) return;
         }
-        {
-            n.getType().accept(this, arg);
+        if (n.getType().isPresent()) {
+            n.getType().get().accept(this, arg);
             if (selectedNode != null) return;
         }
         if (n.getComment().isPresent()) {

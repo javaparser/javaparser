@@ -1766,7 +1766,7 @@ public final class JavaParserMetaModel {
                 "type",
                 com.github.javaparser.ast.type.ReferenceType.class,
                 Optional.of(referenceTypeMetaModel),
-                false,
+                true,
                 false,
                 false,
                 false);

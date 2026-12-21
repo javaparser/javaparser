@@ -27,7 +27,6 @@ import com.github.javaparser.ast.AllFieldsConstructor;
 import com.github.javaparser.ast.Generated;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.nodeTypes.NodeWithExpression;
-import com.github.javaparser.ast.nodeTypes.NodeWithType;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.ast.type.ReferenceType;
@@ -78,31 +77,30 @@ import java.util.function.Consumer;
  * }}</pre>
  * <br>
  * <br>
- * <h3>JDK14 Grammar</h3>
- * Per JEP305:
+ * <h3>Grammar</h3>
+ * Per <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.20.2">JLS 15.20.2</a>:
  * <br>
- * <pre>{@code RelationalExpression:
- *      ...
+ * <pre>{@code InstanceofExpression:
  *      RelationalExpression instanceof ReferenceType
- *      RelationalExpression instanceof Pattern
- *
- * Pattern:
- *      ReferenceType Identifier}</pre>
+ *      RelationalExpression instanceof Pattern}</pre>
+ * The operand to the right of {@code instanceof} is either a type, held by {@link #getType()} (the type comparison
+ * operator), or a pattern, held by {@link #getPattern()} (the pattern match operator), never both. In a pattern match,
+ * the type is the one written in the pattern
+ * (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.30.1">JLS 14.30.1</a>).
  *
  * @author Julio Vilmar Gesser
  *
  * @see PatternExpr
  * @see <a href="https://bugs.openjdk.java.net/browse/JDK-8181287">JEP305: https://bugs.openjdk.java.net/browse/JDK-8181287</a>
- * @see <a href="https://docs.oracle.com/javase/specs/jls/se11/html/jls-15.html#jls-15.20">https://docs.oracle.com/javase/specs/jls/se11/html/jls-15.html#jls-15.20</a>
  */
-public class InstanceOfExpr extends Expression
-        implements NodeWithType<InstanceOfExpr, ReferenceType>, NodeWithExpression<InstanceOfExpr> {
+public class InstanceOfExpr extends Expression implements NodeWithExpression<InstanceOfExpr> {
 
     private Expression expression;
 
     @OptionalProperty
     private PatternExpr pattern;
 
+    @OptionalProperty
     private ReferenceType type;
 
     public InstanceOfExpr() {
@@ -189,8 +187,8 @@ public class InstanceOfExpr extends Expression
     }
 
     @Generated("com.github.javaparser.generator.core.node.PropertyGenerator")
-    public ReferenceType getType() {
-        return type;
+    public Optional<ReferenceType> getType() {
+        return Optional.ofNullable(type);
     }
 
     @Override
@@ -214,6 +212,12 @@ public class InstanceOfExpr extends Expression
         if (pattern != null) {
             if (node == pattern) {
                 removePattern();
+                return true;
+            }
+        }
+        if (type != null) {
+            if (node == type) {
+                removeType();
                 return true;
             }
         }
@@ -241,9 +245,11 @@ public class InstanceOfExpr extends Expression
                 return true;
             }
         }
-        if (node == type) {
-            setType((ReferenceType) replacementNode);
-            return true;
+        if (type != null) {
+            if (node == type) {
+                setType((ReferenceType) replacementNode);
+                return true;
+            }
         }
         return super.replace(node, replacementNode);
     }
@@ -275,7 +281,6 @@ public class InstanceOfExpr extends Expression
 
     @Generated("com.github.javaparser.generator.core.node.PropertyGenerator")
     public InstanceOfExpr setType(final ReferenceType type) {
-        assertNotNull(type);
         if (type == this.type) {
             return this;
         }
@@ -290,5 +295,10 @@ public class InstanceOfExpr extends Expression
     @Generated("com.github.javaparser.generator.core.node.TypeCastingGenerator")
     public Optional<InstanceOfExpr> toInstanceOfExpr() {
         return Optional.of(this);
+    }
+
+    @Generated("com.github.javaparser.generator.core.node.RemoveMethodGenerator")
+    public InstanceOfExpr removeType() {
+        return setType((ReferenceType) null);
     }
 }
