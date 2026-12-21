@@ -490,6 +490,115 @@ public class Difference {
         return removedElementsMap;
     }
 
+    /*
+     * The comment of a node is not part of the concrete syntax model, so it does not appear in the
+     * difference elements: in the original elements it sits in front of the node, as one or more
+     * comment tokens (a multi-line Markdown comment is one token per line). Returns the index of
+     * the first of those tokens when they immediately precede {@code childIndex}, or -1 when the
+     * comment is not found there. A parsed comment is matched by range, so an orphan comment in
+     * front of it is not mistaken for it; a comment set in code has no range, and neither do the
+     * tokens the printer created for it.
+     */
+    private int commentStartIndexBefore(int childIndex, Comment comment) {
+        int i = childIndex - 1;
+        while (i >= 0 && originalElements.get(i).isWhiteSpace()) {
+            i--;
+        }
+        int start = -1;
+        while (i >= 0 && isCommentOf(originalElements.get(i), comment)) {
+            start = i;
+            i--;
+            while (i >= 0 && originalElements.get(i).isSpaceOrTab()) {
+                i--;
+            }
+            if (i >= 0 && originalElements.get(i).isNewline()) {
+                i--;
+                while (i >= 0 && originalElements.get(i).isSpaceOrTab()) {
+                    i--;
+                }
+            } else {
+                break;
+            }
+        }
+        return start;
+    }
+
+    private boolean isCommentOf(TextElement element, Comment comment) {
+        if (!element.isComment()) {
+            return false;
+        }
+        if (element instanceof ChildTextElement) {
+            return ((ChildTextElement) element).getChild() == comment;
+        }
+        if (comment.getRange().isPresent()) {
+            return element.getRange().isPresent()
+                    && !element.getRange().get().begin.isBefore(comment.getRange().get().begin)
+                    && !comment.getRange().get().end.isBefore(element.getRange().get().end);
+        }
+        return !element.getRange().isPresent();
+    }
+
+    /*
+     * The index at which the line holding the element at {@code index} starts, that is the first
+     * indentation element in front of it when only indentation precedes it on its line, and
+     * {@code index} itself otherwise.
+     */
+    private int lineStartIndex(int index) {
+        int i = index - 1;
+        while (i >= 0 && originalElements.get(i).isSpaceOrTab()) {
+            i--;
+        }
+        if (i < 0 || originalElements.get(i).isNewline() || originalElements.get(i).isToken(LBRACE)) {
+            return i + 1;
+        }
+        return index;
+    }
+
+    /*
+     * Removes the comment of the node being removed, together with the whitespace between the
+     * comment and the node and the indentation of the comment's line, so that the comment does
+     * not stay behind documenting the next node. See issue #5350.
+     */
+    private void removeCommentOfRemovedChild(Node removedChild) {
+        if (!removedChild.getComment().isPresent()) {
+            return;
+        }
+        int commentStart = commentStartIndexBefore(originalIndex, removedChild.getComment().get());
+        if (commentStart < 0) {
+            return;
+        }
+        int from = lineStartIndex(commentStart);
+        for (int i = originalIndex - 1; i >= from; i--) {
+            nodeText.removeElement(i);
+        }
+        originalIndex = from;
+    }
+
+    /*
+     * When a node is added in front of a node that has a comment, the insertion point has already
+     * moved past that comment, which would leave the new node between the comment and the node it
+     * documents. Move the insertion point back in front of the comment so that the
+     * comment stays with its node. See issue #5350.
+     */
+    private void moveInsertionBeforeCommentOfNextKeptChild() {
+        for (int i = diffIndex + 1; i < diffElements.size(); i++) {
+            DifferenceElement element = diffElements.get(i);
+            if (element.isAdded()) {
+                continue;
+            }
+            if (element.isKept() && element.isChild()) {
+                Node nextChild = ((CsmChild) element.getElement()).getChild();
+                if (nextChild.getComment().isPresent()) {
+                    int commentStart = commentStartIndexBefore(originalIndex, nextChild.getComment().get());
+                    if (commentStart >= 0) {
+                        originalIndex = commentStart;
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     /**
      * Applies a removal operation to the current original element.
      *
@@ -607,6 +716,7 @@ public class Difference {
                     }
                     indentationTokens = LexicalPreservingPrinter.findIndentation(startingNodeForFindingIndentation);
                 }
+                removeCommentOfRemovedChild(removed.getChild());
                 nodeText.removeElement(originalIndex);
                 // When we don't try to remove a complete line
                 // and removing the element is not the first action of a replacement (removal followed by addition)
@@ -1189,6 +1299,9 @@ public class Difference {
             return;
         }
         TextElement addedTextElement = added.toTextElement();
+        if (added.isChild()) {
+            moveInsertionBeforeCommentOfNextKeptChild();
+        }
         boolean used = false;
         boolean isPreviousElementNewline =
                 (originalIndex > 0) && originalElements.get(originalIndex - 1).isNewline();
