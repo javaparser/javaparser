@@ -30,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.javaparser.JavaParserAdapter;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.comments.MarkdownComment;
 import com.github.javaparser.ast.comments.TraditionalJavadocComment;
 import com.github.javaparser.javadoc.description.JavadocDescription;
 import com.github.javaparser.javadoc.description.JavadocDescriptionElement;
@@ -119,6 +121,52 @@ class JavadocTest {
                         + "\t\t * second line" + LineSeparator.SYSTEM + "\t\t * " + LineSeparator.SYSTEM
                         + "\t\t * @foo something useful" + LineSeparator.SYSTEM + "\t\t "),
                 javadoc.toComment("\t\t"));
+    }
+
+    @Test
+    void toCommentForMarkdownJavadocWithTwoLinesOfJustDescription() {
+        Javadoc javadoc =
+                new Javadoc(JavadocDescription.parseText("first line" + LineSeparator.SYSTEM + "second line"), true);
+        assertEquals(
+                new MarkdownComment("/// first line" + LineSeparator.SYSTEM + "\t\t/// second line"),
+                javadoc.toComment("\t\t"));
+        assertEquals(
+                new MarkdownComment("/// first line" + LineSeparator.SYSTEM + "/// second line"), javadoc.toComment());
+    }
+
+    @Test
+    void toCommentForMarkdownJavadocWithOneBlockTag() {
+        Javadoc javadoc = new Javadoc(JavadocDescription.parseText("first line"), true);
+        javadoc.addBlockTag("foo", "something useful");
+        assertEquals(
+                new MarkdownComment("/// first line" + LineSeparator.SYSTEM + "\t\t///" + LineSeparator.SYSTEM
+                        + "\t\t/// @foo something useful"),
+                javadoc.toComment("\t\t"));
+    }
+
+    @Test
+    void toCommentForEmptyMarkdownJavadoc() {
+        Javadoc javadoc = new Javadoc(new JavadocDescription(), true);
+        assertEquals(new MarkdownComment("///"), javadoc.toComment("\t\t"));
+    }
+
+    /** The given line separator goes between the lines, whatever line separator the text uses. */
+    @Test
+    void toCommentForMarkdownJavadocWithLineSeparator() {
+        Javadoc javadoc =
+                new Javadoc(JavadocDescription.parseText("first line" + LineSeparator.SYSTEM + "second line"), true);
+        assertEquals(
+                new MarkdownComment("/// first line" + OTHER_EOL + "\t/// second line"),
+                javadoc.toComment("\t", LineSeparator.lookup(OTHER_EOL).get()));
+    }
+
+    /** Writing back a parsed Markdown Javadoc with the source indentation and line separator gives the same comment. */
+    @Test
+    void toCommentForParsedMarkdownJavadocGivesTheParsedComment() {
+        CompilationUnit cu = parser.parse(
+                "class A {\n" + "    /// Doc.\n" + "    ///\n" + "    /// @since 1\n" + "    int x;\n" + "}\n");
+        FieldDeclaration field = cu.findFirst(FieldDeclaration.class).get();
+        assertEquals(field.getComment().get(), field.getJavadoc().get().toComment("    ", LineSeparator.LF));
     }
 
     @Test
