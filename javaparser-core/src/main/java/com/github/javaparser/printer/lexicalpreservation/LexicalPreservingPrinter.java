@@ -513,49 +513,50 @@ public class LexicalPreservingPrinter {
                 // which consist of a single token), all the tokens making up the MarkdownComment need to be found to
                 // be able to correctly replace or delete it.
                 matchingTokens = new ArrayList<>();
-                ArrayList<TextElement> maybeMatchingTokens = new ArrayList<>();
-                boolean inMatch = false;
+                ArrayList<TokenTextElement> maybeMatchingTokens = new ArrayList<>();
+                StringBuilder maybeMatchingText = new StringBuilder();
                 String oldContent = oldValue.asMarkdownComment().getContent();
                 List<TextElement> textElements = nodeText.getElements();
-                for (TextElement textElement : textElements) {
-                    if (inMatch) {
-                        // If a matching start has been found, then add all following tokens to maybeMatchingTokens
-                        // until either a matching end is found, at which point the token range is added to
-                        // matchingTokens, or a non-whitespace, non-comment token is found at which point we know the
-                        // maybeMatchingTokens do not actually match the markdown comment (just some prefix of it), so
-                        // maybeMatchingTokens is cleared.
-                        maybeMatchingTokens.add(textElement);
-                        if (textElement.isToken(SINGLE_LINE_COMMENT) && oldContent.endsWith(textElement.expand())) {
-                            // We have a matching start and end, so check that the full text matches.
-                            StringBuilder sb = new StringBuilder();
-                            for (TextElement elem : maybeMatchingTokens) {
-                                sb.append(((TokenTextElement) elem).getText());
-                            }
-                            if (sb.toString().equals(oldContent)) {
-                                matchingTokens.addAll(maybeMatchingTokens.stream()
-                                        .map(e -> (TokenTextElement) e)
-                                        .collect(toList()));
-                                // Clear and continue, since multiple markdown comments may have the same content
-                                maybeMatchingTokens.clear();
-                                inMatch = false;
-                            } else {
-                                maybeMatchingTokens.clear();
-                                inMatch = false;
-                            }
+                for (int i = 0; i < textElements.size(); i++) {
+                    TextElement textElement = textElements.get(i);
+                    if (!maybeMatchingTokens.isEmpty()) {
+                        // A matching start has been found, so keep collecting tokens while the collected text is
+                        // still a prefix of the comment. Deciding on the last line alone would give up early when
+                        // that line also appears inside the comment, for example a blank "///" line between two
+                        // paragraphs followed by a trailing "///".
+                        if (textElement instanceof TokenTextElement) {
+                            maybeMatchingTokens.add((TokenTextElement) textElement);
+                            maybeMatchingText.append(((TokenTextElement) textElement).getText());
                         }
-                    } else if (textElement.isToken(SINGLE_LINE_COMMENT)
+                        if (maybeMatchingText.toString().equals(oldContent)) {
+                            matchingTokens.addAll(maybeMatchingTokens);
+                            // Clear and continue, since multiple markdown comments may have the same content
+                            maybeMatchingTokens.clear();
+                            maybeMatchingText.setLength(0);
+                            continue;
+                        }
+                        if (textElement instanceof TokenTextElement
+                                && oldContent.startsWith(maybeMatchingText.toString())) {
+                            continue;
+                        }
+                        // The collected tokens do not match the markdown comment (just some prefix of it, or a
+                        // child element in between), so clear them and look at this element again as a possible
+                        // start of the comment.
+                        maybeMatchingTokens.clear();
+                        maybeMatchingText.setLength(0);
+                        i--;
+                        continue;
+                    }
+                    if (textElement.isToken(SINGLE_LINE_COMMENT)
                             && oldContent.startsWith(((TokenTextElement) textElement).getText())) {
-                        // Found a line comment that matches the first line of the markdown comment.
+                        // Found a line comment that matches the first line of the markdown comment. A one-line
+                        // Markdown comment is a single token, so it is complete right away.
                         TokenTextElement startToken = (TokenTextElement) textElement;
-                        maybeMatchingTokens.add(startToken);
-                        // A one-line Markdown comment is a single token. Completing the match only on a later
-                        // SINGLE_LINE_COMMENT would leave that case unmatched and later drop the method node.
                         if (oldContent.equals(startToken.getText())) {
                             matchingTokens.add(startToken);
-                            maybeMatchingTokens.clear();
-                            inMatch = false;
                         } else {
-                            inMatch = true;
+                            maybeMatchingTokens.add(startToken);
+                            maybeMatchingText.append(startToken.getText());
                         }
                     }
                 }
