@@ -216,6 +216,16 @@ public class Java1_0Validator extends Validators {
                             "Use of patterns with instanceof is not supported.",
                             ParserConfiguration.LanguageLevel.JAVA_14)));
 
+    // The type of a top-level type pattern is a reference type: JLS 16 14.30.1, then JLS 21 15.20.2 with 14.30.3
+    // (a type pattern of a primitive type P is only applicable at P, while the tested expression is a reference).
+    final Validator noPrimitiveTypePatternInstanceOf = new SimpleValidator<>(
+            InstanceOfExpr.class,
+            n -> n.getPattern()
+                    .filter(pattern ->
+                            pattern.isTypePatternExpr() && pattern.getType().isPrimitiveType())
+                    .isPresent(),
+            (n, reporter) -> reporter.report(n, "The pattern of instanceof cannot have a primitive type."));
+
     final Validator noTextBlockLiteral = new SimpleValidator<>(
             TextBlockLiteralExpr.class,
             n -> true,
@@ -340,6 +350,7 @@ public class Java1_0Validator extends Validators {
         add(noModules);
         add(noSwitchExpressions);
         add(noPatternMatchingInstanceOf);
+        add(noPrimitiveTypePatternInstanceOf);
         add(noTextBlockLiteral);
         add(noRecordDeclaration);
         add(noSealedClasses);

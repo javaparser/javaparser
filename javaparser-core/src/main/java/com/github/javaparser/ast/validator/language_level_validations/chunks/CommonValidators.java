@@ -70,12 +70,13 @@ public class CommonValidators extends Validators {
                     }
                     reporter.report(n.getTarget(), "Illegal left hand side of an assignment.");
                 }),
-                // https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.20.2
-                new SimpleValidator<>(
-                        InstanceOfExpr.class,
-                        n -> n.getType().isPresent() == n.getPattern().isPresent(),
-                        (n, reporter) -> reporter.report(
-                                n, "The operand to the right of instanceof must be either a type or a pattern.")),
+                new SingleNodeTypeValidator<>(InstanceOfExpr.class, (n, reporter) -> {
+                    // https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.20.2
+                    if (n.getType().isPresent() == n.getPattern().isPresent()) {
+                        reporter.report(
+                                n, "The operand to the right of instanceof must be either a type or a pattern.");
+                    }
+                }),
                 new TreeVisitorValidator((node, problemReporter) -> {
                     NodeMetaModel mm = node.getMetaModel();
                     for (PropertyMetaModel ppm : mm.getAllPropertyMetaModels()) {

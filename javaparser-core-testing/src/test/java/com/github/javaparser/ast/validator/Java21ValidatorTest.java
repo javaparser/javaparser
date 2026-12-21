@@ -71,6 +71,24 @@ class Java21ValidatorTest {
     }
 
     @Test
+    void primitiveTypePatternInInstanceofReported() {
+        ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("o instanceof int i"));
+        assertProblems(result, "(line 1,col 1) The pattern of instanceof cannot have a primitive type.");
+    }
+
+    @Test
+    void primitiveArrayTypePatternInInstanceofAllowed() {
+        ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("o instanceof int[] a"));
+        assertNoProblems(result);
+    }
+
+    @Test
+    void primitiveTypePatternInRecordPatternAllowed() {
+        ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("o instanceof Box(int i)"));
+        assertNoProblems(result);
+    }
+
+    @Test
     void instanceofWithTypeAndPatternReported() {
         InstanceOfExpr instanceOf = new InstanceOfExpr(
                 new NameExpr("a"),
