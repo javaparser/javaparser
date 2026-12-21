@@ -203,7 +203,8 @@ public class LexicalPreservingPrinter {
                             IndentationCalculator.computeFromPrecedingElements(precedingElements);
                     // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
                     LineSeparator lineSeparator = observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-                    for (TokenTextElement element : makeCommentTokens((Comment) newValue)) {
+                    for (TokenTextElement element :
+                            makeCommentTokens((Comment) newValue, indentationText(existingIndent))) {
                         nodeText.addElement(index++, element);
                     }
                     // Insert EOL
@@ -251,11 +252,13 @@ public class LexicalPreservingPrinter {
                     Comment newComment = (Comment) newValue;
                     TokenTextElement firstMatchingElement = matchingTokens.get(0);
                     int index = nodeText.findElement(firstMatchingElement.and(firstMatchingElement.matchByRange()));
+                    List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
+                            nodeText.getElements().subList(0, index));
                     // When replacing a MarkdownComment, all matching tokens must be removed before adding new ones
                     for (int i = 0; i < matchingTokens.size(); i++) {
                         nodeText.removeElement(index);
                     }
-                    for (TokenTextElement newElement : makeCommentTokens(newComment)) {
+                    for (TokenTextElement newElement : makeCommentTokens(newComment, indentationText(existingIndent))) {
                         nodeText.addElement(index++, newElement);
                     }
                 }
@@ -397,12 +400,38 @@ public class LexicalPreservingPrinter {
             return tokens;
         }
 
-        private List<TokenTextElement> makeCommentTokens(Comment newComment) {
+        /*
+         * The text of the given indentation elements.
+         */
+        private String indentationText(List<TextElement> indentation) {
+            StringBuilder sb = new StringBuilder();
+            for (TextElement element : indentation) {
+                sb.append(element.expand());
+            }
+            return sb.toString();
+        }
+
+        /*
+         * The following lines of a Javadoc built in code have no indentation, unlike those of a parsed one. Like the
+         * pretty printer, give every following line that is not blank the indentation of the commented node, followed
+         * by the space that aligns its leading asterisk under the first asterisk of the header.
+         */
+        private String indentFollowingJavadocLines(String text, String indentation) {
+            return text.replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation + " ");
+        }
+
+        /*
+         * The tokens of a comment set on a node whose line starts with the given indentation.
+         */
+        private List<TokenTextElement> makeCommentTokens(Comment newComment, String indentation) {
             List<TokenTextElement> tokens = new ArrayList<>();
             // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is made of line comment tokens
             if (newComment.isTraditionalJavadocComment()) {
                 TokenTextElement t = new TokenTextElement(
-                        JAVADOC_COMMENT, newComment.getHeader() + newComment.getContent() + newComment.getFooter());
+                        JAVADOC_COMMENT,
+                        indentFollowingJavadocLines(
+                                newComment.getHeader() + newComment.getContent() + newComment.getFooter(),
+                                indentation));
                 tokens.add(t);
             } else if (newComment.isLineComment()) {
                 TokenTextElement t =
@@ -494,13 +523,20 @@ public class LexicalPreservingPrinter {
             return childValue.getContent().equals(oldValue.getContent());
         }
 
+        // The indentation printed in front of the following lines of a Javadoc is not part of its content when the
+        // comment was built in code, so it is ignored when matching its token.
+        private String stripIndentationOfFollowingLines(String content) {
+            return content.replaceAll("(\\r\\n|\\r|\\n)[ \\t]+", "$1");
+        }
+
         private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, NodeText nodeText) {
             List<TokenTextElement> matchingTokens;
             if (oldValue instanceof TraditionalJavadocComment) {
                 matchingTokens = nodeText.getElements().stream()
                         .filter(e -> e.isToken(JAVADOC_COMMENT))
                         .map(e -> (TokenTextElement) e)
-                        .filter(t -> t.getText().equals(oldValue.asString()))
+                        .filter(t -> stripIndentationOfFollowingLines(t.getText())
+                                .equals(stripIndentationOfFollowingLines(oldValue.asString())))
                         .collect(toList());
             } else if (oldValue instanceof BlockComment) {
                 matchingTokens = nodeText.getElements().stream()
