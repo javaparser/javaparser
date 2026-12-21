@@ -252,7 +252,26 @@ public class MethodUsage implements ResolvedTypeParametrized {
      * This method returns an approximation of this rule.
      */
     public boolean isSameSignature(MethodUsage otherMethodUsage) {
-        return getSignature().equals(otherMethodUsage.getSignature());
+        return getDeclaration().getTypeParameters().size()
+                        == otherMethodUsage.getDeclaration().getTypeParameters().size()
+                && normalizedSignature().equals(otherMethodUsage.normalizedSignature());
+    }
+
+    /*
+     * The signature with the names of the type parameters declared by the method replaced by their
+     * position, so that <T> T execute(Action<T>) and <S> S execute(Action<S>) compare equal: the
+     * formal parameter types of the second method, adapted to the type parameters of the first one,
+     * are the same. The bounds of the type parameters are not compared.
+     */
+    private String normalizedSignature() {
+        String signature = getSignature();
+        List<ResolvedTypeParameterDeclaration> typeParameters = getDeclaration().getTypeParameters();
+        for (int i = 0; i < typeParameters.size(); i++) {
+            signature = signature.replaceAll(
+                    "\\b" + java.util.regex.Pattern.quote(typeParameters.get(i).getName()) + "\\b",
+                    "\u0000" + i + "\u0000");
+        }
+        return signature;
     }
 
     /*
@@ -261,7 +280,7 @@ public class MethodUsage implements ResolvedTypeParametrized {
      * the signature of m1 is the same as the erasure (§4.6) of the signature of m2.
      */
     public boolean isSubSignature(MethodUsage otherMethodUsage) {
-        return getErasedSignature().equals(otherMethodUsage.getErasedSignature());
+        return isSameSignature(otherMethodUsage) || getSignature().equals(otherMethodUsage.getErasedSignature());
     }
 
     /*
