@@ -772,7 +772,7 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
         if (n.getPattern().isPresent()) {
             n.getPattern().get().accept(this, arg);
         } else {
-            n.getType().accept(this, arg);
+            n.getType().ifPresent(type -> type.accept(this, arg));
         }
     }
 

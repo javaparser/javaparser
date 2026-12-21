@@ -507,7 +507,7 @@ class NoCommentHashCodeVisitorTest {
 
         verify(node, times(1)).getExpression();
         verify(node, times(1)).getPattern();
-        verify(node, times(1)).getType();
+        verify(node, times(2)).getType();
         verify(node, never()).getComment();
     }
 
