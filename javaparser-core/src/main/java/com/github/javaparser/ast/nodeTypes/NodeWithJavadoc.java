@@ -26,6 +26,7 @@ import com.github.javaparser.ast.comments.JavadocComment;
 import com.github.javaparser.ast.comments.MarkdownComment;
 import com.github.javaparser.ast.comments.TraditionalJavadocComment;
 import com.github.javaparser.javadoc.Javadoc;
+import com.github.javaparser.utils.LineSeparator;
 import java.util.Optional;
 
 /**
@@ -79,12 +80,22 @@ public interface NodeWithJavadoc<N extends Node> {
         return (N) this;
     }
 
+    /**
+     * Set a JavadocComment for this node, formatting the Javadoc with the given indentation and the line separator of
+     * this node.
+     */
+    @SuppressWarnings("unchecked")
     default N setJavadocComment(String indentation, Javadoc javadoc) {
-        return setJavadocComment(javadoc.toComment(indentation));
+        LineSeparator lineSeparator = ((N) this).getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+        return setJavadocComment(javadoc.toComment(indentation, lineSeparator));
     }
 
+    /**
+     * Set a JavadocComment for this node, formatting the Javadoc with no indentation and the line separator of this
+     * node.
+     */
     default N setJavadocComment(Javadoc javadoc) {
-        return setJavadocComment(javadoc.toComment());
+        return setJavadocComment("", javadoc);
     }
 
     default boolean removeJavaDocComment() {

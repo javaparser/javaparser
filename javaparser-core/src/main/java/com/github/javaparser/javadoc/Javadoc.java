@@ -113,6 +113,14 @@ public class Javadoc {
      * Create a JavadocComment, by formatting the text of the Javadoc using the given indentation.
      */
     public JavadocComment toComment(String indentation) {
+        return toComment(indentation, LineSeparator.SYSTEM);
+    }
+
+    /**
+     * Create a JavadocComment, by formatting the text of the Javadoc using the given indentation and line separator.
+     * Each line of the text gets the comment prefix, whatever line separator the text uses.
+     */
+    public JavadocComment toComment(String indentation, LineSeparator lineSeparator) {
         for (char c : indentation.toCharArray()) {
             if (!Character.isWhitespace(c)) {
                 throw new IllegalArgumentException(
@@ -120,15 +128,15 @@ public class Javadoc {
             }
         }
         StringBuilder sb = new StringBuilder();
-        sb.append(LineSeparator.SYSTEM);
+        sb.append(lineSeparator);
         final String text = toText();
         String commentPrefix = isMarkdownComment ? "/// " : " * ";
         if (!text.isEmpty()) {
-            for (String line : text.split(LineSeparator.SYSTEM.asRawString())) {
+            for (String line : text.split("\\R")) {
                 sb.append(indentation);
                 sb.append(commentPrefix);
                 sb.append(line);
-                sb.append(LineSeparator.SYSTEM);
+                sb.append(lineSeparator);
             }
         }
         if (isMarkdownComment) {
