@@ -39,11 +39,24 @@ class StringLiteralExprTest {
     }
 
     @Test
-    void setStringPreservesUnpairedSurrogatesAcrossUtf8() {
+    void setStringEscapesALoneHighSurrogate() {
+        assertUtf8RoundTrip("\uD800", "\"\\uD800\"");
+    }
+
+    @Test
+    void setStringEscapesALoneLowSurrogate() {
+        assertUtf8RoundTrip("\uDC00", "\"\\uDC00\"");
+    }
+
+    @Test
+    void setStringLeavesAValidSurrogatePairUnescaped() {
         String pair = new String(Character.toChars(0x1F4A9));
-        String value = "\uD800" + pair + "\uDC00";
+        assertUtf8RoundTrip(pair, "\"" + pair + "\"");
+    }
+
+    private void assertUtf8RoundTrip(String value, String expectedSource) {
         String source = new StringLiteralExpr().setString(value).toString();
-        assertEquals("\"\\uD800" + pair + "\\uDC00\"", source);
+        assertEquals(expectedSource, source);
 
         String saved = new String(source.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
         StringLiteralExpr parsed = parser.parseExpression(saved);

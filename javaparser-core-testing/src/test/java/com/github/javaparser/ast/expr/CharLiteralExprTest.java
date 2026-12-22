@@ -113,11 +113,15 @@ class CharLiteralExprTest {
     }
 
     @Test
-    void charLiteralEscapesUnpairedSurrogates() {
+    void constructorEscapesAnUnpairedSurrogate() {
         CharLiteralExpr c = new CharLiteralExpr('\uD800');
         assertEquals("\\uD800", c.getValue());
         assertEquals('\uD800', c.asChar());
+    }
 
+    @Test
+    void setCharEscapesAnUnpairedSurrogate() {
+        CharLiteralExpr c = new CharLiteralExpr('a');
         c.setChar('\uDFFF');
         assertEquals("'\\uDFFF'", c.toString());
         assertEquals(c, parser.parseExpression(c.toString()));
