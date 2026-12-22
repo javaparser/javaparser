@@ -57,7 +57,7 @@ class InstanceOfExprTest {
         InstanceOfExpr expr =
                 TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, "obj instanceof @A @DA String s");
 
-        assertThat(expr.getType().getAnnotations())
+        assertThat(expr.getPattern().get().getType().getAnnotations())
                 .containsExactly(new MarkerAnnotationExpr("A"), new MarkerAnnotationExpr("DA"));
     }
 
@@ -66,7 +66,7 @@ class InstanceOfExprTest {
         InstanceOfExpr expr =
                 TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, "obj instanceof @A final @DA String s");
 
-        assertThat(expr.getType().getAnnotations())
+        assertThat(expr.getPattern().get().getType().getAnnotations())
                 .containsExactly(new MarkerAnnotationExpr("A"), new MarkerAnnotationExpr("DA"));
     }
 
@@ -82,7 +82,7 @@ class InstanceOfExprTest {
     void annotationsOnTheType_referenceTypeExpression() {
         InstanceOfExpr expr = TestParser.parseExpression(LanguageLevel.JAVA_14, "obj instanceof @A @DA String");
 
-        assertThat(expr.getType().getAnnotations())
+        assertThat(expr.getType().get().getAnnotations())
                 .containsExactly(new MarkerAnnotationExpr("A"), new MarkerAnnotationExpr("DA"));
     }
 
@@ -92,7 +92,7 @@ class InstanceOfExprTest {
         InstanceOfExpr expr = TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, x);
 
         assertEquals("obj", expr.getExpression().toString());
-        assertEquals("String", expr.getType().asString());
+        assertFalse(expr.getType().isPresent());
         assertTrue(expr.getPattern().isPresent());
 
         ComponentPatternExpr patternExpr = expr.getPattern().get();
@@ -121,7 +121,7 @@ class InstanceOfExprTest {
         InstanceOfExpr expr = TestParser.parseExpression(LanguageLevel.JAVA_14, x);
 
         assertEquals("obj", expr.getExpression().toString());
-        assertEquals(String.class.getSimpleName(), expr.getType().asString());
+        assertEquals(String.class.getSimpleName(), expr.getType().get().asString());
         assertFalse(expr.getPattern().isPresent());
 
         //
@@ -134,7 +134,7 @@ class InstanceOfExprTest {
         InstanceOfExpr expr = TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, x);
 
         assertEquals("obj", expr.getExpression().toString());
-        assertEquals("String", expr.getType().asString());
+        assertFalse(expr.getType().isPresent());
         assertTrue(expr.getPattern().isPresent());
 
         ComponentPatternExpr patternExpr = expr.getPattern().get();
@@ -155,6 +155,15 @@ class InstanceOfExprTest {
         InstanceOfExpr expr = TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, x);
 
         assertEquals("obj instanceof final String s", expr.toString());
+    }
+
+    @Test
+    void instanceOf_patternExpression_patternHoldsItsType() {
+        InstanceOfExpr expr = TestParser.parseExpression(LanguageLevel.JAVA_16, "obj instanceof String s");
+        TypePatternExpr typePatternExpr = expr.getPattern().get().asTypePatternExpr();
+
+        assertSame(typePatternExpr, typePatternExpr.getType().getParentNode().get());
+        assertEquals(2, typePatternExpr.getChildNodes().size());
     }
 
     /*

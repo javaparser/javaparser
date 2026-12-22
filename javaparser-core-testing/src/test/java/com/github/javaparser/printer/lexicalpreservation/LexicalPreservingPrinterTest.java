@@ -229,8 +229,12 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         Node t2 = field.getVariable(0).getType();
         NodeText nodeText = LexicalPreservingPrinter.getOrCreateNodeText(field);
         assertEquals(
-                Arrays.asList("ParseResult", "<", "T", ">", " ", "result", ";"),
+                Arrays.asList("ParseResult<T>", " ", "result", ";"),
                 nodeText.getElements().stream().map(TextElement::expand).collect(Collectors.toList()));
+        NodeText typeNodeText = LexicalPreservingPrinter.getOrCreateNodeText(t);
+        assertEquals(
+                Arrays.asList("ParseResult", "<", "T", ">"),
+                typeNodeText.getElements().stream().map(TextElement::expand).collect(Collectors.toList()));
     }
 
     @Test
@@ -763,7 +767,8 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         cu.getClassByName("ASimpleClass").get().setName("MyRenamedClass");
         MethodDeclaration setter = cu.getClassByName("MyRenamedClass").get().addMethod("setAField", PUBLIC);
         assertEquals(
-                "public void setAField() {" + LineSeparator.SYSTEM + "    }", LexicalPreservingPrinter.print(setter));
+                "public void setAField() {" + cu.getLineEndingStyleOrDefault(LineSeparator.SYSTEM) + "    }",
+                LexicalPreservingPrinter.print(setter));
     }
 
     @Test
@@ -1960,5 +1965,91 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         assertTrue(result.getProblems().get(0).getLocation().isPresent());
         LexicalPreservingPrinter.setup(parsed);
         assertEquals(code, LexicalPreservingPrinter.print(parsed));
+    }
+
+    // issue 5174: an added member that carries an annotation is printed at column zero, because the
+    // elements of the CsmMix holding the annotation and the modifiers were interpreted one at a
+    // time and the indentation pending after the annotation was lost.
+    @Test
+    void issue5174_addedAnnotatedMemberKeepsIndentation() {
+        considerCode("class Foo {\n\n    void existing() {\n    }\n}\n");
+        MethodDeclaration added = new MethodDeclaration();
+        added.setName("added");
+        added.setType("void");
+        added.addModifier(Modifier.Keyword.PUBLIC);
+        added.addMarkerAnnotation("Deprecated");
+        added.setBody(new BlockStmt());
+        cu.getClassByName("Foo").get().addMember(added);
+
+        assertEqualsStringIgnoringEol(
+                String.join(
+                        "\n",
+                        "class Foo {",
+                        "",
+                        "    void existing() {",
+                        "    }",
+                        // The blank line in front of the new member keeps the indentation of the type.
+                        "    ",
+                        "    @Deprecated",
+                        "    public void added() {",
+                        "    }",
+                        "}",
+                        ""),
+                LexicalPreservingPrinter.print(cu));
+    }
+
+    // Same cause: the prologue of interpret ran once per element of the mix, so the comment of an
+    // added member was inserted once per element instead of once.
+    @Test
+    void issue5174_addedMemberWithCommentKeepsTheCommentOnce() {
+        considerCode("class Foo {\n\n    void existing() {\n    }\n}\n");
+        MethodDeclaration added = new MethodDeclaration();
+        added.setName("added");
+        added.setType("void");
+        added.setBody(new BlockStmt());
+        added.addModifier(Modifier.Keyword.PUBLIC);
+        added.setComment(new LineComment(" hello"));
+        cu.getClassByName("Foo").get().addMember(added);
+
+        assertEqualsStringIgnoringEol(
+                String.join(
+                        "\n",
+                        "class Foo {",
+                        "",
+                        "    void existing() {",
+                        "    }",
+                        // The blank line in front of the new member keeps the indentation of the type.
+                        "    ",
+                        "    // hello",
+                        "    public void added() {",
+                        "    }",
+                        "}",
+                        ""),
+                LexicalPreservingPrinter.print(cu));
+    }
+
+    // A field declaration also goes through a mix, so an annotated field is affected as well.
+    @Test
+    void issue5174_addedAnnotatedFieldKeepsIndentation() {
+        considerCode("class Foo {\n\n    void existing() {\n    }\n}\n");
+        FieldDeclaration added = new FieldDeclaration();
+        added.addModifier(Modifier.Keyword.PRIVATE);
+        added.addMarkerAnnotation("Deprecated");
+        added.addVariable(new VariableDeclarator(PrimitiveType.intType(), "added"));
+        cu.getClassByName("Foo").get().addMember(added);
+
+        assertEqualsStringIgnoringEol(
+                String.join(
+                        "\n",
+                        "class Foo {",
+                        "",
+                        "    void existing() {",
+                        "    }",
+                        "    ",
+                        "    @Deprecated",
+                        "    private int added;",
+                        "}",
+                        ""),
+                LexicalPreservingPrinter.print(cu));
     }
 }

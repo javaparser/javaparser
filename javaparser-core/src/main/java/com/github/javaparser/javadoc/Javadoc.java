@@ -113,31 +113,57 @@ public class Javadoc {
      * Create a JavadocComment, by formatting the text of the Javadoc using the given indentation.
      */
     public JavadocComment toComment(String indentation) {
+        return toComment(indentation, LineSeparator.SYSTEM);
+    }
+
+    /**
+     * Create a JavadocComment, by formatting the text of the Javadoc using the given indentation and line separator.
+     * Each line of the text gets the comment prefix, whatever line separator the text uses.
+     * For a Markdown comment, the indentation applies to the following lines only: the first line is printed at the
+     * position of the comment.
+     */
+    public JavadocComment toComment(String indentation, LineSeparator lineSeparator) {
         for (char c : indentation.toCharArray()) {
             if (!Character.isWhitespace(c)) {
                 throw new IllegalArgumentException(
                         "The indentation string should be composed only by whitespace characters");
             }
         }
-        StringBuilder sb = new StringBuilder();
-        sb.append(LineSeparator.SYSTEM);
         final String text = toText();
-        String commentPrefix = isMarkdownComment ? "/// " : " * ";
+        if (isMarkdownComment) {
+            // The content of a Markdown comment starts with the first "///" and ends with the
+            // last line: unlike a traditional comment, there is no line break before the first
+            // line or after the last one. The first line also carries no indentation, as the
+            // printer writes it at the position of the comment; the following lines do.
+            // An empty line is written as "///" alone, as the parser gives it.
+            StringBuilder sb = new StringBuilder();
+            String[] lines = text.split("\\R");
+            for (int i = 0; i < lines.length; i++) {
+                if (i > 0) {
+                    sb.append(lineSeparator);
+                    sb.append(indentation);
+                }
+                sb.append("///");
+                if (!lines[i].isEmpty()) {
+                    sb.append(" ");
+                    sb.append(lines[i]);
+                }
+            }
+            return new MarkdownComment(sb.toString());
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(lineSeparator);
         if (!text.isEmpty()) {
-            for (String line : text.split(LineSeparator.SYSTEM.asRawString())) {
+            for (String line : text.split("\\R")) {
                 sb.append(indentation);
-                sb.append(commentPrefix);
+                sb.append(" * ");
                 sb.append(line);
-                sb.append(LineSeparator.SYSTEM);
+                sb.append(lineSeparator);
             }
         }
-        if (isMarkdownComment) {
-            return new MarkdownComment(sb.toString());
-        } else {
-            sb.append(indentation);
-            sb.append(" ");
-            return new TraditionalJavadocComment(sb.toString());
-        }
+        sb.append(indentation);
+        sb.append(" ");
+        return new TraditionalJavadocComment(sb.toString());
     }
 
     public JavadocDescription getDescription() {

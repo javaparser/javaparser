@@ -1065,7 +1065,7 @@ class GenericListVisitorAdapterTest {
         // When
         Mockito.when(node.getExpression()).thenReturn(mock(Expression.class));
         Mockito.when(node.getPattern()).thenReturn(Optional.of(mock(TypePatternExpr.class)));
-        Mockito.when(node.getType()).thenReturn(mock(ReferenceType.class));
+        Mockito.when(node.getType()).thenReturn(Optional.of(mock(ReferenceType.class)));
         Mockito.when(node.getComment()).thenReturn(Optional.of(mock(Comment.class)));
 
         // Then
@@ -1078,7 +1078,7 @@ class GenericListVisitorAdapterTest {
         InOrder order = Mockito.inOrder(node);
         order.verify(node).getExpression();
         order.verify(node, times(2)).getPattern();
-        order.verify(node).getType();
+        order.verify(node, times(2)).getType();
         order.verify(node, times(2)).getComment();
         order.verifyNoMoreInteractions();
     }

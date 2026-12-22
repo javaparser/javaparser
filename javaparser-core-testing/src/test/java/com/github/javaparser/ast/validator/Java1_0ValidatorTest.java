@@ -85,6 +85,7 @@ class Java1_0ValidatorTest {
         ParseResult<Expression> result = javaParser.parse(EXPRESSION, provider("()=3"));
         assertProblems(
                 result,
+                "(line 1,col 2) Expected \"->\" after lambda parameters",
                 "(line 1,col 1) Illegal left hand side of an assignment.",
                 "(line 1,col 1) Lambdas are not supported. Pay attention that this feature is supported starting from 'JAVA_8' language level. If you need that feature the language level must be configured in the configuration before parsing the source files.");
     }

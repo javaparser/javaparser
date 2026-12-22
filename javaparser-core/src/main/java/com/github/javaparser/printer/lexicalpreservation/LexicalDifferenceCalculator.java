@@ -69,6 +69,28 @@ class LexicalDifferenceCalculator {
             elements.removeIf(el -> el instanceof CsmIndent || el instanceof CsmUnindent);
         }
 
+        /**
+         * Returns a copy of this model in which the elements of every {@link CsmMix} are expanded in place.
+         * <p>
+         * A mix only matters when two models are compared, to detect reshuffled annotations and modifiers
+         * (see {@link DifferenceElementCalculator}). Printing a new node does not need it.
+         */
+        CalculatedSyntaxModel flatten() {
+            List<CsmElement> flattened = new ArrayList<>(elements.size());
+            flattenInto(elements, flattened);
+            return new CalculatedSyntaxModel(flattened);
+        }
+
+        private static void flattenInto(List<CsmElement> source, List<CsmElement> target) {
+            for (CsmElement element : source) {
+                if (element instanceof CsmMix) {
+                    flattenInto(((CsmMix) element).getElements(), target);
+                } else {
+                    target.add(element);
+                }
+            }
+        }
+
         public int hashCode() {
             return elements.hashCode();
         }
@@ -142,29 +164,7 @@ class LexicalDifferenceCalculator {
         CalculatedSyntaxModel original = calculatedSyntaxModelForNode(element, container);
         CalculatedSyntaxModel after =
                 calculatedSyntaxModelAfterListAddition(element, observableProperty, nodeList, index, nodeAdded);
-        List<DifferenceElement> differenceElements = new DifferenceElementCalculator().calculate(original, after);
-        // Set the line separator character tokens
-        LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-        replaceEolTokens(differenceElements, lineSeparator);
-        return differenceElements;
-    }
-
-    /*
-     * Replace EOL token in the list of {@code DifferenceElement} by the specified line separator
-     */
-    private void replaceEolTokens(List<DifferenceElement> differenceElements, LineSeparator lineSeparator) {
-        CsmElement eol = getNewLineToken(lineSeparator);
-        for (int i = 0; i < differenceElements.size(); i++) {
-            DifferenceElement differenceElement = differenceElements.get(i);
-            differenceElements.set(i, differenceElement.replaceEolTokens(eol));
-        }
-    }
-
-    /*
-     * Returns a new line token
-     */
-    private CsmElement getNewLineToken(LineSeparator lineSeparator) {
-        return CsmElement.newline(lineSeparator);
+        return new DifferenceElementCalculator().calculate(original, after);
     }
 
     List<DifferenceElement> calculateListReplacementDifference(
@@ -202,6 +202,17 @@ class LexicalDifferenceCalculator {
         return calculatedSyntaxModelForNode(ConcreteSyntaxModel.forClass(node.getClass()), node);
     }
 
+    /*
+     * Returns the token to print for the specified node: an end of line token of the concrete syntax model uses the
+     * system line separator, so it is replaced by the line separator of the source code of the node.
+     */
+    private CsmElement withLineSeparatorOf(Node node, CsmToken token) {
+        if (!token.isNewLine()) {
+            return token;
+        }
+        return CsmElement.newline(node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
+    }
+
     private void calculatedSyntaxModelForNode(CsmElement csm, Node node, List<CsmElement> elements, Change change) {
         if (csm instanceof CsmSequence) {
             CsmSequence csmSequence = (CsmSequence) csm;
@@ -227,7 +238,7 @@ class LexicalDifferenceCalculator {
         } else if (csm instanceof CsmNone) {
             // nothing to do
         } else if (csm instanceof CsmToken) {
-            elements.add(csm);
+            elements.add(withLineSeparatorOf(node, (CsmToken) csm));
         } else if (csm instanceof CsmOrphanCommentsEnding) {
             // nothing to do
         } else if (csm instanceof CsmList) {

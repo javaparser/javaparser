@@ -262,7 +262,10 @@ class TypeOwnerStrategy implements TokenOwnerDetector.DetectionStrategy {
         if (parent instanceof InstanceOfExpr) {
             InstanceOfExpr instanceOf = (InstanceOfExpr) parent;
             // Verify current is the type being checked
-            if (current.equals(instanceOf.getType()) || isAncestorOf(instanceOf.getType(), current)) {
+            if (instanceOf
+                    .getType()
+                    .filter(type -> current.equals(type) || isAncestorOf(type, current))
+                    .isPresent()) {
                 // The instanceof expression owns the type tokens
                 return Optional.of(parent);
             }

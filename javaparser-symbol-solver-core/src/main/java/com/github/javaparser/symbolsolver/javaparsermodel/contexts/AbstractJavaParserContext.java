@@ -31,11 +31,9 @@ import com.github.javaparser.ast.nodeTypes.NodeWithOptionalScope;
 import com.github.javaparser.resolution.*;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
-import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
-import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.core.resolution.TypeVariableResolutionCapability;
@@ -200,8 +198,16 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
      * type arguments that {@link #findReceiverTypes(Optional)} keeps.
      */
     protected Collection<ResolvedReferenceTypeDeclaration> findTypeDeclarations(Optional<Expression> optScope) {
+        return toTypeDeclarations(findReceiverTypes(optScope));
+    }
+
+    /**
+     * The declarations of {@code receiverTypes}, e.g. as returned by {@link #findReceiverTypes(Optional)}.
+     */
+    protected static Collection<ResolvedReferenceTypeDeclaration> toTypeDeclarations(
+            Collection<ResolvedReferenceType> receiverTypes) {
         // TODO: Figure out if it is appropriate to remove the orElseThrow() -- if so, how...
-        return findReceiverTypes(optScope).stream()
+        return receiverTypes.stream()
                 .map(receiverType -> receiverType
                         .getTypeDeclaration()
                         .orElseThrow(() -> new RuntimeException("TypeDeclaration unexpectedly empty.")))
@@ -210,18 +216,28 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
 
     /**
      * The types a call or an access on {@code optScope} looks its members up in, with the type arguments they
-     * carry: several for a type variable bounded by an intersection, a single one otherwise.
+     * carry: several for a type variable bounded by an intersection, and {@code Object} in addition to interfaces
+     * when there is a scope.
      * <p>
-     * The type of the scope is reduced to the type whose members it has: the bound of a wildcard, of a type
-     * variable or of a lambda parameter constraint, {@code Object} for an array or an unbounded wildcard, the
-     * common ancestor of a union type, and the enclosing type when there is no scope. Unlike a type declaration,
-     * the result keeps the type arguments, e.g. {@code Box<String>} for a scope of type
-     * {@code ? extends Box<String>}, so that overload resolution can take them into account.
+     * The type of the scope is reduced as by {@link JavaParserFacade#findReceiverTypes(ResolvedType)}: the bound
+     * of a wildcard, of a type variable or of a lambda parameter constraint, {@code Object} for an array, an
+     * unbounded wildcard or an unbounded type variable, the common ancestor of a union type, and the enclosing type
+     * when there is no scope. Unlike a type declaration, the result keeps the type arguments, e.g.
+     * {@code Box<String>} for a scope of type {@code ? extends Box<String>}, so that overload resolution can take
+     * them into account.
+     * <p>
+     * With a scope, when the receivers are only interfaces, {@code Object} is added, of which only the public
+     * instance methods are members (JLS §9.2): see
+     * {@link JavaParserFacade#isMemberOfReceivers(ResolvedMethodDeclaration, Collection)}. As there,
+     * {@code ? super X} is leniently reduced to {@code X} rather than to the upper bound that capture conversion
+     * gives it (JLS §5.1.10).
+     * <p>
+     * The result is empty when the scope is a qualified name that denotes a type rather than an expression.
      * <p>
      * Limitation: only method calls use these type arguments so far. Method references still look their methods
-     * up through {@link #findTypeDeclarations(Optional)}, so that {@code box::set} remains ambiguous between
-     * {@code set(T)} and {@code set(U)} on a {@code Box<A, B>}, even when only one of them suits the target
-     * functional interface.
+     * up on the declarations of the receivers ({@link #toTypeDeclarations(Collection)}), so that {@code box::set}
+     * remains ambiguous between {@code set(T)} and {@code set(U)} on a {@code Box<A, B>}, even when only one of
+     * them suits the target functional interface.
      */
     protected Collection<ResolvedReferenceType> findReceiverTypes(Optional<Expression> optScope) {
         if (optScope.isPresent()) {
@@ -240,98 +256,7 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
                 }
                 throw new UnsolvedSymbolException(scope.toString(), wrappedNode.toString(), e);
             }
-            if (typeOfScope.isWildcard()) {
-                if (typeOfScope.asWildcard().isExtends()
-                        || typeOfScope.asWildcard().isSuper()) {
-                    return singletonList(
-                            typeOfScope.asWildcard().getBoundedType().asReferenceType());
-                }
-                return singletonList(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
-            }
-            if (typeOfScope.isArray()) {
-                // method call on array are Object methods
-                return singletonList(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
-            }
-            if (typeOfScope.isTypeVariable()) {
-                Collection<ResolvedReferenceType> result = new ArrayList<>();
-                for (ResolvedTypeParameterDeclaration.Bound bound :
-                        typeOfScope.asTypeParameter().getBounds()) {
-                    result.add(bound.getType().asReferenceType());
-                }
-                return result;
-            }
-            if (typeOfScope.isConstraint()) {
-                // A ResolvedLambdaConstraintType wraps the inferred bound of an implicit lambda
-                // parameter, e.g. when resolving `a` in `Comparator.comparing(a -> a.getName())`.
-                // We need the type declaration of the bound so that method lookups (like getName())
-                // can proceed.
-                ResolvedType type = typeOfScope.asConstraintType().getBound();
-                if (type.isReferenceType()) {
-                    // Common case: the bound is a fully-resolved reference type, e.g. `A`.
-                    return singletonList(type.asReferenceType());
-                }
-                if (type.isTypeVariable()) {
-                    // The bound is still an unresolved type variable (e.g. `T` in
-                    // `Comparator.comparing` when no outer context inference was possible).
-                    // The best we can do is use the type variable's explicit upper bounds;
-                    // if the variable is unconstrained (declared as plain `T`), we fall back
-                    // to Object, which is Java's implicit upper bound for all type parameters.
-                    Collection<ResolvedReferenceType> result = new ArrayList<>();
-                    for (ResolvedTypeParameterDeclaration.Bound bound :
-                            type.asTypeParameter().getBounds()) {
-                        result.add(bound.getType().asReferenceType());
-                    }
-                    if (result.isEmpty()) {
-                        result.add(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
-                    }
-                    return result;
-                }
-                if (type.isWildcard() && type.asWildcard().isSuper()) {
-                    // The bound is a `? super X` wildcard. This shape arises when
-                    // LambdaExprContext infers the type of a lambda parameter by matching
-                    // the outer call's expected parameter type against the inner static
-                    // method's return type. For example:
-                    //   stream.sorted(Comparator.comparing(a -> a.getName()))
-                    // The inference learns that comparing's Comparator<T> must be a
-                    // Comparator<? super A> (sorted's formal type), so T is registered as
-                    // `? super A`. The constraint bound here is therefore `? super A`, and
-                    // we need A's type declaration to look up `getName()`.
-                    ResolvedType bounded = type.asWildcard().getBoundedType();
-                    if (bounded.isReferenceType()) {
-                        // Normal case: `? super A` where A is a concrete reference type.
-                        return singletonList(bounded.asReferenceType());
-                    }
-                    if (bounded.isTypeVariable()) {
-                        // Edge case: `? super T` where T is itself still an unresolved type
-                        // variable (outer context inference did not fully concretize T).
-                        // Apply the same upper-bound / Object fallback as the plain
-                        // type-variable case above.
-                        Collection<ResolvedReferenceType> result = new ArrayList<>();
-                        for (ResolvedTypeParameterDeclaration.Bound bound :
-                                bounded.asTypeParameter().getBounds()) {
-                            result.add(bound.getType().asReferenceType());
-                        }
-                        if (result.isEmpty()) {
-                            result.add(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
-                        }
-                        return result;
-                    }
-                }
-                throw new UnsupportedOperationException(
-                        "The type declaration cannot be found on constraint " + type.describe());
-            }
-            if (typeOfScope.isUnionType()) {
-                return typeOfScope
-                        .asUnionType()
-                        .getCommonAncestor()
-                        .filter(commonAncestor ->
-                                commonAncestor.getTypeDeclaration().isPresent())
-                        .map(Collections::singletonList)
-                        .orElseThrow(() -> new UnsolvedSymbolException(
-                                "No common ancestor available for UnionType" + typeOfScope.describe()));
-            }
-
-            return singletonList(typeOfScope.asReferenceType());
+            return JavaParserFacade.get(typeSolver).findReceiverTypes(typeOfScope);
         }
 
         ResolvedType typeOfScope = JavaParserFacade.get(typeSolver).getTypeOfThisIn(wrappedNode);

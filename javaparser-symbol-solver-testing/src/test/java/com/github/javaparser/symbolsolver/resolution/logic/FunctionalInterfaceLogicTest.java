@@ -20,8 +20,11 @@
 
 package com.github.javaparser.symbolsolver.resolution.logic;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
@@ -30,6 +33,7 @@ import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.Navigator;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedInterfaceDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
@@ -37,9 +41,14 @@ import com.github.javaparser.symbolsolver.AbstractSymbolResolutionTest;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserInterfaceDeclaration;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
@@ -161,21 +170,19 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
 
     /*
      * Z is a functional interface in the following interface hierarchy because Y.m
-     * is a subsignature of X.m and is return-type-substitutable for X.m:
+     * is a subsignature of X.m and is return-type-substitutable for X.m (JLS §9.8).
+     * The raw Iterable of X.m is not a subtype of Iterable<String> (JLS §4.10.2), so
+     * Y.m is selected whatever the order of the methods (JLS §9.9).
      */
     @Test
-    @Disabled("Return-Type-Substituable must be implemented on reference type")
     void isFunctionalInterfaceBecauseOfSubsignatureAndSubstitutableReturnType() {
         String code = "interface X { Iterable m(Iterable<String> arg); }\n"
                 + "interface Y { Iterable<String> m(Iterable arg); }\n"
                 + "interface Z extends X, Y {}";
 
-        CompilationUnit cu = StaticJavaParser.parse(code);
-        ClassOrInterfaceDeclaration classOrInterfaceDecl = Navigator.demandInterface(cu, "Z");
-        ResolvedInterfaceDeclaration resolvedDecl =
-                new JavaParserInterfaceDeclaration(classOrInterfaceDecl, typeSolver);
-        Optional<MethodUsage> methodUsage = FunctionalInterfaceLogic.getFunctionalMethod(resolvedDecl);
-        assertTrue(methodUsage.isPresent());
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+            assertEquals("java.lang.Iterable<java.lang.String>", returnTypeOf(methodUsage));
+        }
     }
 
     /*
@@ -270,21 +277,18 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
      * java.util.function.Predicate<T>. Such a functional interface may be
      * parameterized in a way that produces distinct abstract methods - that is,
      * multiple methods that cannot be legally overridden with a single declaration.
+     * Per JLS §9.8, I.m is return-type-substitutable for J.m and K.m.
      */
     @Test
-    @Disabled("Waiting Return-Type-Substituable is fully implemented on reference type.")
     void genericFunctionalInterfacesWithReturnTypeSubstituable() {
         String code = "interface I    { Object m(Class c); }\r\n"
                 + "interface J<S> { S m(Class<?> c); }\r\n"
                 + "interface K<T> { T m(Class<?> c); }\r\n"
                 + "interface Functional<S,T> extends I, J<S>, K<T> {}";
 
-        CompilationUnit cu = StaticJavaParser.parse(code);
-        ClassOrInterfaceDeclaration classOrInterfaceDecl = Navigator.demandInterface(cu, "Functional");
-        ResolvedInterfaceDeclaration resolvedDecl =
-                new JavaParserInterfaceDeclaration(classOrInterfaceDecl, typeSolver);
-        Optional<MethodUsage> methodUsage = FunctionalInterfaceLogic.getFunctionalMethod(resolvedDecl);
-        assertTrue(methodUsage.isPresent());
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Functional")) {
+            assertEquals("java.lang.Object", returnTypeOf(methodUsage));
+        }
     }
 
     /*
@@ -320,7 +324,6 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
     }
 
     @Test
-    @Disabled("Waiting Return-Type-Substituable is fully implemented on reference type.")
     void genericFunctionalInterfacesWithGenericParameter() {
         String code =
                 "    public interface Foo<T> extends java.util.function.Function<String, T> {\n" + "        @Override\n"
@@ -333,5 +336,153 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
                 new JavaParserInterfaceDeclaration(classOrInterfaceDecl, typeSolver);
         Optional<MethodUsage> methodUsage = FunctionalInterfaceLogic.getFunctionalMethod(resolvedDecl);
         assertTrue(methodUsage.isPresent());
+    }
+
+    /*
+     * Regression tests for https://github.com/javaparser/javaparser/issues/5210
+     *
+     * getFunctionalMethod compared every abstract method with the first one only, in the iteration order
+     * of a HashSet, and compared the return types of the declarations rather than the return types seen
+     * from the tested interface. The result changed from one run to the next, and could be an
+     * UnsupportedOperationException. Each case below is checked with the methods visited in both orders.
+     */
+
+    /**
+     * Collection is not functional. Its iterator() methods, declared by Collection and by Iterable, return
+     * Iterator<E> and Iterator<T>; when they were compared first, an exception was thrown.
+     */
+    @Test
+    void collectionIsNotFunctionalWhenItsIteratorMethodsAreComparedFirst() {
+        ResolvedReferenceTypeDeclaration collection = typeSolver.solveType("java.util.Collection");
+        Comparator<MethodUsage> iteratorFirst = Comparator.comparing(
+                        (MethodUsage m) -> !m.getName().equals("iterator"))
+                .thenComparing(MethodUsage::getQualifiedSignature);
+
+        assertFalse(getFunctionalMethodInOrder(collection, iteratorFirst).isPresent());
+        assertFalse(
+                getFunctionalMethodInOrder(collection, iteratorFirst.reversed()).isPresent());
+    }
+
+    /**
+     * Return types are compared as seen from the tested interface: Iterator<T> of X, seen from Y<E>,
+     * is Iterator<E>.
+     */
+    @Test
+    void inheritedReturnTypesAreComparedAsSeenFromTheInterface() {
+        String code = "interface X<T> { java.util.Iterator<T> iterator(); }\n"
+                + "interface Y<E> extends X<E> { java.util.Iterator<E> iterator(); }";
+
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Y")) {
+            assertEquals("java.util.Iterator<E>", returnTypeOf(methodUsage));
+        }
+    }
+
+    /**
+     * A covariant return type is selected (JLS §9.9).
+     */
+    @Test
+    void covariantReturnTypeIsSelected() {
+        String code =
+                "interface X { Number get(); }\n" + "interface Y { Integer get(); }\n" + "interface Z extends X, Y {}";
+
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+            assertEquals("java.lang.Integer", returnTypeOf(methodUsage));
+        }
+    }
+
+    /**
+     * A covariant array return type is selected (JLS §9.9).
+     */
+    @Test
+    void covariantArrayReturnTypeIsSelected() {
+        String code = "interface X { Object[] get(); }\n"
+                + "interface Y { String[] get(); }\n"
+                + "interface Z extends X, Y {}";
+
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+            assertEquals("java.lang.String[]", returnTypeOf(methodUsage));
+        }
+    }
+
+    /**
+     * A raw return type is not a subtype of a parameterized one (JLS §4.10.2), so the parameterized
+     * return type is selected (JLS §9.9).
+     */
+    @Test
+    void parameterizedReturnTypeIsSelectedOverRawReturnType() {
+        String code = "interface X { java.util.List get(); }\n"
+                + "interface Y { java.util.List<String> get(); }\n"
+                + "interface Z extends X, Y {}";
+
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+            assertEquals("java.util.List<java.lang.String>", returnTypeOf(methodUsage));
+        }
+    }
+
+    /**
+     * Example of JLS §9.9: no return type is a subtype of every other one, because the raw LinkedList is
+     * not a subtype of List<?>, so LinkedList<String> is selected because it is return-type-substitutable
+     * for both LinkedList and List<?>.
+     */
+    @Test
+    void mostSubstitutableReturnTypeIsSelectedWhenNoneIsASubtypeOfEveryOther() {
+        String code = "interface A { java.util.LinkedList get(); }\n"
+                + "interface B { java.util.LinkedList<String> get(); }\n"
+                + "interface C { java.util.List<?> get(); }\n"
+                + "interface Z extends A, B, C {}";
+
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+            assertEquals("java.util.LinkedList<java.lang.String>", returnTypeOf(methodUsage));
+        }
+    }
+
+    /**
+     * No return type is return-type-substitutable for the other one, so the interface is not functional.
+     */
+    @Test
+    void incompatibleParameterizedReturnTypesAreNotFunctional() {
+        String code = "interface X { java.util.Iterator<String> get(); }\n"
+                + "interface Y { java.util.Iterator<Integer> get(); }\n"
+                + "interface Z extends X, Y {}";
+
+        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+            assertFalse(methodUsage.isPresent());
+        }
+    }
+
+    /**
+     * Searches the functional method of the interface twice: with its methods visited in ascending order of
+     * their qualified signatures, then in descending order.
+     */
+    private List<Optional<MethodUsage>> getFunctionalMethodInBothOrders(String code, String interfaceName) {
+        CompilationUnit cu = StaticJavaParser.parse(code);
+        ResolvedInterfaceDeclaration declaration =
+                new JavaParserInterfaceDeclaration(Navigator.demandInterface(cu, interfaceName), typeSolver);
+        Comparator<MethodUsage> ascending = Comparator.comparing(MethodUsage::getQualifiedSignature);
+        return Arrays.asList(
+                getFunctionalMethodInOrder(declaration, ascending),
+                getFunctionalMethodInOrder(declaration, ascending.reversed()));
+    }
+
+    /**
+     * Searches the functional method of the declaration with its methods visited in the given order.
+     * getAllMethods() returns a HashSet whose iteration order changes from one run to the next: the mock
+     * returns the same methods in a fixed order.
+     */
+    private static Optional<MethodUsage> getFunctionalMethodInOrder(
+            ResolvedReferenceTypeDeclaration declaration, Comparator<MethodUsage> order) {
+        Set<MethodUsage> methods =
+                declaration.getAllMethods().stream().sorted(order).collect(Collectors.toCollection(LinkedHashSet::new));
+        ResolvedReferenceTypeDeclaration orderedDeclaration = mock(ResolvedReferenceTypeDeclaration.class);
+        when(orderedDeclaration.getAllMethods()).thenReturn(methods);
+        return FunctionalInterfaceLogic.getFunctionalMethod(orderedDeclaration);
+    }
+
+    /**
+     * Describes the return type of the functional method, which must be present.
+     */
+    private static String returnTypeOf(Optional<MethodUsage> methodUsage) {
+        assertTrue(methodUsage.isPresent());
+        return methodUsage.get().returnType().describe();
     }
 }

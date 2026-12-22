@@ -38,6 +38,7 @@ import com.github.javaparser.printer.concretesyntaxmodel.CsmElement;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
+import com.github.javaparser.utils.LineSeparator;
 import java.util.*;
 
 /**
@@ -214,9 +215,18 @@ public class Difference {
 
     private boolean isEnforcingIndentationActivable(RemovedGroup removedGroup) {
         return (isLastElement(diffElements, diffIndex)
-                        || !(nextDiffElement(diffElements, diffIndex).isAdded()))
+                        || !(nextDiffElement(diffElements, diffIndex).isAdded()
+                                || isKeptWhiteSpace(nextDiffElement(diffElements, diffIndex))))
                 && originalIndex < originalElements.size()
                 && !removedGroup.isACompleteLine();
+    }
+
+    /*
+     * The whitespace that follows a removed element is not removed to enforce the indentation when the difference
+     * keeps it: for example the space between the type and the variables of "int a, b;" when the type is removed
+     */
+    private boolean isKeptWhiteSpace(DifferenceElement element) {
+        return element instanceof Kept && ((Kept) element).isWhiteSpace();
     }
 
     private boolean isRemovingIndentationActivable(RemovedGroup removedGroup) {
@@ -1199,7 +1209,10 @@ public class Difference {
             if (addedTextElement.isNewline()) {
                 used = true;
             }
-            nodeText.addElement(originalIndex++, new TokenTextElement(TokenTypes.eolTokenKind()));
+            LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+            nodeText.addElement(
+                    originalIndex++,
+                    new TokenTextElement(TokenTypes.eolTokenKind(lineSeparator), lineSeparator.asRawString()));
             // This remove the space in "{ }" when adding a new line
             while (originalIndex >= 2 && originalElements.get(originalIndex - 2).isSpaceOrTab()) {
                 originalElements.remove(originalIndex - 2);
