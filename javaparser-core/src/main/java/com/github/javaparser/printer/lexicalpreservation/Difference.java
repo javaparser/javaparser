@@ -1418,8 +1418,7 @@ public class Difference {
                 lineIndentation.append(token.getText());
             }
         }
-        for (TokenTextElement element :
-                LexicalPreservingPrinter.commentTokens(comment, lineIndentation.toString())) {
+        for (TokenTextElement element : LexicalPreservingPrinter.commentTokens(comment, lineIndentation.toString())) {
             nodeText.addElement(position++, element);
         }
         if (position < originalElements.size() && endsLineOfComment(originalElements.get(position), comment)) {
