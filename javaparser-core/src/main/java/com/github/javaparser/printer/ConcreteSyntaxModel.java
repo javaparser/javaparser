@@ -615,7 +615,6 @@ public class ConcreteSyntaxModel {
                 sequence(
                         comment(),
                         child(ObservableProperty.TYPE),
-                        space(),
                         token(GeneratedJavaParserConstants.LPAREN),
                         list(ObservableProperty.PATTERN_LIST, sequence(comma(), space()), none(), none()),
                         token(GeneratedJavaParserConstants.RPAREN)));
