@@ -165,6 +165,13 @@ class DifferenceElementCalculator {
         return positions;
     }
 
+    private static LexicalDifferenceCalculator.CalculatedSyntaxModel withoutOrphanCommentsEnding(
+            LexicalDifferenceCalculator.CalculatedSyntaxModel model) {
+        List<CsmElement> elements = new ArrayList<>(model.elements);
+        elements.removeIf(element -> element instanceof CsmOrphanCommentsEnding);
+        return new LexicalDifferenceCalculator.CalculatedSyntaxModel(elements);
+    }
+
     /**
      * Calculate the Difference between two CalculatedSyntaxModel elements, determining which elements were kept,
      * which were added and which were removed.
@@ -172,6 +179,11 @@ class DifferenceElementCalculator {
     List<DifferenceElement> calculate(
             LexicalDifferenceCalculator.CalculatedSyntaxModel original,
             LexicalDifferenceCalculator.CalculatedSyntaxModel after) {
+        // The orphan comments at the end of a node are already in its text when it was parsed, and
+        // a comment can become an ending orphan comment, or stop being one, when a child is added
+        // or removed, so their marker takes no part in the difference.
+        original = withoutOrphanCommentsEnding(original);
+        after = withoutOrphanCommentsEnding(after);
         // For performance reasons we use the positions of matching children
         // to guide the calculation of the difference
         //

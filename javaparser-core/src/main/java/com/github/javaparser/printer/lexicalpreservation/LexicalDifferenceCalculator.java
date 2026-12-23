@@ -240,7 +240,13 @@ class LexicalDifferenceCalculator {
         } else if (csm instanceof CsmToken) {
             elements.add(withLineSeparatorOf(node, (CsmToken) csm));
         } else if (csm instanceof CsmOrphanCommentsEnding) {
-            // nothing to do
+            // Kept as a marker when there are such comments: they are already in the text of a
+            // parsed node, so they take no part in a difference, but the text created for a new
+            // node expands the marker into the comments themselves (see
+            // LexicalPreservingPrinter.interpret).
+            if (!CsmOrphanCommentsEnding.endingComments(node).isEmpty()) {
+                elements.add(csm);
+            }
         } else if (csm instanceof CsmList) {
             CsmList csmList = (CsmList) csm;
             if (csmList.getProperty().isAboutNodes()) {

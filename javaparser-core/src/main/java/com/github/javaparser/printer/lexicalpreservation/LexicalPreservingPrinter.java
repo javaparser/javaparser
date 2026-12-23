@@ -40,6 +40,7 @@ import com.github.javaparser.ast.nodeTypes.NodeWithVariables;
 import com.github.javaparser.ast.observer.AstObserver;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.observer.PropagatingAstObserver;
+import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.ast.visitor.TreeVisitor;
@@ -1039,6 +1040,77 @@ public class LexicalPreservingPrinter {
         interpret(node, ConcreteSyntaxModel.forClass(node.getClass()), nodeText);
     }
 
+    /*
+     * Expands the marker of the orphan comments at the end of a node into the comments themselves,
+     * so that a node that was parsed separately and then added to an observed tree does not lose
+     * them when its text is created. In a block the comments get their own lines at the indentation
+     * of the statements: the model of a block ends the statement list with a newline and an
+     * unindent, which are moved after the comments, and a block without statements indents the
+     * comments itself. Elsewhere a comment is separated from what precedes it, and a line comment
+     * is followed by a newline so that it cannot comment out what follows it.
+     */
+    private static void expandOrphanCommentsEnding(Node node, List<CsmElement> elements) {
+        int marker = -1;
+        for (int i = 0; i < elements.size(); i++) {
+            if (elements.get(i) instanceof CsmOrphanCommentsEnding) {
+                marker = i;
+                break;
+            }
+        }
+        if (marker < 0) {
+            return;
+        }
+        elements.remove(marker);
+        List<Comment> comments = CsmOrphanCommentsEnding.endingComments(node);
+        if (comments.isEmpty()) {
+            return;
+        }
+        LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+        List<CsmElement> expansion = new LinkedList<>();
+        if (node instanceof BlockStmt) {
+            boolean statementsPrinted = marker >= 2
+                    && elements.get(marker - 1) instanceof CsmUnindent
+                    && isNewline(elements.get(marker - 2));
+            if (statementsPrinted) {
+                elements.remove(marker - 1);
+                elements.remove(marker - 2);
+                marker -= 2;
+                for (Comment comment : comments) {
+                    expansion.add(CsmElement.newline(lineSeparator));
+                    expansion.add(new CsmChild(comment));
+                }
+            } else {
+                expansion.add(new CsmIndent());
+                for (int i = 0; i < comments.size(); i++) {
+                    if (i != 0) {
+                        expansion.add(CsmElement.newline(lineSeparator));
+                    }
+                    expansion.add(new CsmChild(comments.get(i)));
+                }
+            }
+            expansion.add(CsmElement.newline(lineSeparator));
+            expansion.add(new CsmUnindent());
+        } else {
+            for (Comment comment : comments) {
+                CsmElement preceding = expansion.isEmpty()
+                        ? (marker > 0 ? elements.get(marker - 1) : null)
+                        : expansion.get(expansion.size() - 1);
+                if (!isNewline(preceding)) {
+                    expansion.add(CsmElement.space());
+                }
+                expansion.add(new CsmChild(comment));
+                if (comment instanceof LineComment || comment instanceof MarkdownComment) {
+                    expansion.add(CsmElement.newline(lineSeparator));
+                }
+            }
+        }
+        elements.addAll(marker, expansion);
+    }
+
+    private static boolean isNewline(CsmElement element) {
+        return element instanceof CsmToken && ((CsmToken) element).isNewLine();
+    }
+
     /**
      * TODO: Process CsmIndent and CsmUnindent before reaching this point
      */
@@ -1058,6 +1130,7 @@ public class LexicalPreservingPrinter {
             });
         }
         List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
+        expandOrphanCommentsEnding(node, elements);
         for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {
             CsmElement element = elements.get(elementIndex);
             if (element instanceof CsmIndent) {

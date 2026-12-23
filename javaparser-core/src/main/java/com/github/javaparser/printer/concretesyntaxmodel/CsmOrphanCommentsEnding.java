@@ -30,25 +30,23 @@ import java.util.List;
 
 public class CsmOrphanCommentsEnding implements CsmElement {
 
-    @Override
-    public void prettyPrint(Node node, SourcePrinter printer) {
+    /**
+     * The comments that follow the last child node of the given node, in source order.
+     */
+    public static List<Comment> endingComments(Node node) {
         List<Node> everything = new LinkedList<>();
         everything.addAll(node.getChildNodes());
         sortByBeginPosition(everything);
-        if (everything.isEmpty()) {
-            return;
+        List<Comment> comments = new LinkedList<>();
+        for (int i = everything.size() - 1; i >= 0 && everything.get(i) instanceof Comment; i--) {
+            comments.add(0, (Comment) everything.get(i));
         }
-        int commentsAtEnd = 0;
-        boolean findingComments = true;
-        while (findingComments && commentsAtEnd < everything.size()) {
-            Node last = everything.get(everything.size() - 1 - commentsAtEnd);
-            findingComments = (last instanceof Comment);
-            if (findingComments) {
-                commentsAtEnd++;
-            }
-        }
-        for (int i = 0; i < commentsAtEnd; i++) {
-            Comment c = (Comment) everything.get(everything.size() - commentsAtEnd + i);
+        return comments;
+    }
+
+    @Override
+    public void prettyPrint(Node node, SourcePrinter printer) {
+        for (Comment c : endingComments(node)) {
             CsmComment.process(c, printer);
         }
     }
