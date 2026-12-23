@@ -1270,6 +1270,8 @@ public class Difference {
             boolean previousIsWhiteSpace = originalIndex > 0
                     && nodeText.getTextElement(originalIndex - 1).isWhiteSpace();
             boolean commentIsBeforeAddedElement = currentIsAComment
+                    // A comment that starts its line belongs to the next element
+                    && !startsLine(originalIndex)
                     && addedTextElement.getRange().isPresent()
                     && nodeText.getTextElement(originalIndex)
                             .getRange()

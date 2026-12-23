@@ -24,12 +24,14 @@ package com.github.javaparser.printer.lexicalpreservation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.BodyDeclaration;
+import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import org.junit.jupiter.api.Test;
 
 /**
- * Removing a node removes its comment and the line of that comment, and nothing else.
+ * Removing a node removes its comment and the line of that comment, and nothing else. Adding a node writes its comment.
  */
 class Issue4376Test extends AbstractLexicalPreservingTest {
 
@@ -103,6 +105,155 @@ class Issue4376Test extends AbstractLexicalPreservingTest {
         statements().remove(0);
 
         assertPrinted(block("        int b; // b\n"));
+    }
+
+    @Test
+    void movedStatementKeepsItsComment() {
+        considerCode(block("        // a\n        int a;\n", "        int b;\n", "        int c;\n"));
+
+        statements().add(1, statements().remove(0));
+
+        assertPrinted(block("        int b;\n", "        // a\n        int a;\n", "        int c;\n"));
+    }
+
+    @Test
+    void movedStatementKeepsItsBlockComment() {
+        considerCode(block("        /*\n         * a\n         */\n        int a;\n", "        int b;\n"));
+
+        statements().addLast(statements().remove(0));
+
+        assertPrinted(block("        int b;\n", "        /*\n         * a\n         */\n        int a;\n"));
+    }
+
+    @Test
+    void movedStatementKeepsItsCommentInCrLfSource() {
+        considerCode(block("        // a\n        int a;\n", "        int b;\n").replace("\n", "\r\n"));
+
+        statements().addLast(statements().remove(0));
+
+        assertPrinted(
+                block("        int b;\n", "        // a\n        int a;\n").replace("\n", "\r\n"));
+    }
+
+    @Test
+    void movedStatementTakesTheIndentationOfItsNewBlock() {
+        considerCode(block("        // a\n        int a;\n", "        if (x) {\n            foo();\n        }\n"));
+
+        Statement moved = statements().remove(0);
+        cu.findAll(BlockStmt.class).get(1).addStatement(moved);
+
+        assertPrinted(block("        if (x) {\n            foo();\n            // a\n            int a;\n        }\n"));
+    }
+
+    @Test
+    void firstMemberRemovedThenAddedAgainKeepsItsComment() {
+        considerCode("class A {\n    // a\n    int a;\n\n    int b;\n}\n");
+        NodeList<BodyDeclaration<?>> members = cu.getType(0).getMembers();
+
+        members.addLast(members.remove(0));
+
+        assertPrinted("class A {\n    int b;\n    \n    // a\n    int a;\n}\n");
+    }
+
+    @Test
+    void memberMovedBeforeMemberWithComment() {
+        considerCode("class A {\n    // a\n    int a;\n\n    // b\n    int b;\n}\n");
+        NodeList<BodyDeclaration<?>> members = cu.getType(0).getMembers();
+
+        members.addFirst(members.remove(1));
+
+        assertPrinted("class A {\n    // b\n    int b;\n    \n    // a\n    int a;\n}\n");
+    }
+
+    @Test
+    void clonedStatementKeepsItsCommentAndLeavesTheOriginalUnchanged() {
+        considerCode(block("        // a\n        int a;\n", "        int b;\n"));
+
+        statements().add(statements().get(0).clone());
+
+        assertPrinted(block("        // a\n        int a;\n", "        int b;\n", "        // a\n        int a;\n"));
+    }
+
+    @Test
+    void statementReplacedByMovedStatementWithComment() {
+        considerCode(block("        int a;\n", "        // b\n        int b;\n"));
+
+        Statement moved = statements().remove(1);
+        statements().set(0, moved);
+
+        assertPrinted(block("        // b\n        int b;\n"));
+    }
+
+    @Test
+    void statementParsedSeparatelyKeepsItsComment() {
+        considerCode(block("        int a;\n"));
+
+        statements().add(parser.parseStatement("// b\nint b;"));
+
+        assertPrinted(block("        int a;\n", "        // b\n        int b;\n"));
+    }
+
+    @Test
+    void commentInsideBlockParsedSeparatelyKept() {
+        considerCode(block("        int a;\n"));
+
+        statements().add(parser.parseStatement("{\n// b\nint b;\n}"));
+
+        assertPrinted(block("        int a;\n", "        {\n            // b\n            int b;\n        }\n"));
+    }
+
+    @Test
+    void memberParsedSeparatelyKeepsItsMarkdownComment() {
+        considerCode("class A {\n    int a;\n}\n");
+
+        cu.getType(0).addMember(parser.parseBodyDeclaration("/// B\nint b;"));
+
+        assertPrinted("class A {\n    int a;\n    \n    /// B\n    int b;\n}\n");
+    }
+
+    @Test
+    void commentOfMovedStatementRemoved() {
+        considerCode(block("        // a\n        int a;\n", "        int b;\n"));
+
+        Statement moved = statements().remove(0);
+        statements().addLast(moved);
+        moved.removeComment();
+
+        assertPrinted(block("        int b;\n", "        int a;\n"));
+    }
+
+    @Test
+    void commentOfMovedStatementReplaced() {
+        considerCode(block("        // a\n        int a;\n", "        int b;\n"));
+
+        Statement moved = statements().remove(0);
+        statements().addLast(moved);
+        moved.setLineComment(" c");
+
+        assertPrinted(block("        int b;\n", "        // c\n        int a;\n"));
+    }
+
+    @Test
+    void javadocOfMovedMemberTakesTheIndentationOfItsNewType() {
+        considerCode("class A {\n    /**\n     * A.\n     */\n    int a;\n    class B {\n        int b;\n    }\n}\n");
+
+        BodyDeclaration<?> moved = cu.getType(0).getMembers().remove(0);
+        cu.getType(0).getMember(0).asClassOrInterfaceDeclaration().addMember(moved);
+
+        assertPrinted("class A {\n    class B {\n        int b;\n        \n"
+                + "        /**\n         * A.\n         */\n        int a;\n    }\n}\n");
+    }
+
+    @Test
+    void parsedCommentSetOnAnotherStatementThenRemoved() {
+        considerCode(block("        // a\n        int a;\n", "        int b;\n"));
+
+        Comment comment = statements().get(0).getComment().get();
+        statements().get(0).removeComment();
+        statements().get(1).setComment(comment);
+        statements().get(1).removeComment();
+
+        assertPrinted(block("        int a;\n", "        int b;\n"));
     }
 
     // Returns the source of a class whose method has the given statements
