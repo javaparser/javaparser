@@ -55,12 +55,20 @@ public class JavadocDescription {
         if (index == -1) {
             return null;
         }
-        // we are interested only in complete inline tags
-        int closeIndex = text.indexOf("}", index);
-        if (closeIndex == -1) {
-            return null;
+        // Like javac, count nested braces and end the tag at the first unmatched '}'.
+        int braceDepth = 1;
+        for (int pos = index + 2; pos < text.length(); pos++) {
+            char c = text.charAt(pos);
+            if (c == '{') {
+                braceDepth++;
+            } else if (c == '}') {
+                braceDepth--;
+                if (braceDepth == 0) {
+                    return new Pair<>(index, pos);
+                }
+            }
         }
-        return new Pair<>(index, closeIndex);
+        return null;
     }
 
     public JavadocDescription() {

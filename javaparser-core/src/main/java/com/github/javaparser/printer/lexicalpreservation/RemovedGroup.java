@@ -167,7 +167,8 @@ final class RemovedGroup implements Iterable<Removed> {
             LexicalDifferenceCalculator.CsmChild csmChild =
                     (LexicalDifferenceCalculator.CsmChild) startElement.getElement();
             Node child = csmChild.getChild();
-            Optional<TokenRange> tokenRange = child.getTokenRange();
+            Optional<TokenRange> tokenRange =
+                    child.getTokenRange().map(range -> withCommentOnTheSameLine(child, range));
             if (tokenRange.isPresent()) {
                 hasOnlyWhitespace = hasOnlyWhitespaceFunction.apply(tokenRange.get());
             }
@@ -178,6 +179,22 @@ final class RemovedGroup implements Iterable<Removed> {
             }
         }
         return hasOnlyWhitespace;
+    }
+
+    /*
+     * Extends the tokens of the node to its comment when the comment is written in front of it on the same line: the
+     * comment is removed with the node, so it is not something else left on the line.
+     */
+    private static TokenRange withCommentOnTheSameLine(Node node, TokenRange tokenRange) {
+        return node.getComment()
+                .filter(comment -> comment.hasRange() && node.hasRange())
+                .filter(comment ->
+                        comment.getEnd().get().isBefore(node.getBegin().get())
+                                && comment.getEnd().get().line
+                                        == node.getBegin().get().line)
+                .flatMap(Node::getTokenRange)
+                .map(commentRange -> tokenRange.withBegin(commentRange.getBegin()))
+                .orElse(tokenRange);
     }
 
     private boolean hasOnlyWhiteSpaceForTokenFunction(

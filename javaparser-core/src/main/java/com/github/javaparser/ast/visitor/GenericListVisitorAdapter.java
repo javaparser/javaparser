@@ -869,8 +869,8 @@ public abstract class GenericListVisitorAdapter<R, A> implements GenericVisitor<
             tmp = n.getPattern().get().accept(this, arg);
             if (tmp != null) result.addAll(tmp);
         }
-        {
-            tmp = n.getType().accept(this, arg);
+        if (n.getType().isPresent()) {
+            tmp = n.getType().get().accept(this, arg);
             if (tmp != null) result.addAll(tmp);
         }
         if (n.getComment().isPresent()) {

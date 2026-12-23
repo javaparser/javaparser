@@ -1,7 +1,7 @@
 
-Next Release (Version 3.29.0-snapshot)
+Next Release (Version 3.29.1-snapshot)
 --------------------------------------
-[issues resolved](https://github.com/javaparser/javaparser/milestone/217?closed=1)
+[issues resolved](https://github.com/javaparser/javaparser/milestone/218?closed=1)
 
 ### Added
 ### Changed
@@ -9,6 +9,171 @@ Next Release (Version 3.29.0-snapshot)
 ### Removed
 ### Fixed
 ### Security
+
+Version 3.29.0
+--------------
+[issues resolved](https://github.com/javaparser/javaparser/milestone/217?closed=1)
+
+### Added
+
+* feat: add Java 27 language level (fixes #5148) (PR [#5209](https://github.com/javaparser/javaparser/pull/5209) by [@u7299530](https://github.com/u7299530))
+* Fix #2757: Include declaring node in PropertyMetaModel equality (PR [#5178](https://github.com/javaparser/javaparser/pull/5178) by [@heuuuee](https://github.com/heuuuee))
+* feat: support local enum declarations (fixes #3990) (PR [#5142](https://github.com/javaparser/javaparser/pull/5142) by [@mbarjak](https://github.com/mbarjak))
+
+### Changed
+
+* refactor: share the type resolution of JavaParser type declarations (PR [#5270](https://github.com/javaparser/javaparser/pull/5270) by [@jlerbsc](https://github.com/jlerbsc))
+* Delegate TestParser parsing to JavaParserAdapter (PR [#5188](https://github.com/javaparser/javaparser/pull/5188) by [@agamal026](https://github.com/agamal026))
+* perf: avoid quadratic comment attribution among siblings (fixes #5161) (PR [#5162](https://github.com/javaparser/javaparser/pull/5162) by [@ainslec](https://github.com/ainslec))
+* Deduplicate CombinedTypeSolver lookup and caching logic (PR [#5144](https://github.com/javaparser/javaparser/pull/5144) by [@piyushjoshi01](https://github.com/piyushjoshi01))
+* refactor: look up values among members, and drop the thread-local guard (PR [#5143](https://github.com/javaparser/javaparser/pull/5143) by [@jlerbsc](https://github.com/jlerbsc))
+* build: use <release> so the CI matrix can cover JDK 19+ (fixes #5111) (PR [#5119](https://github.com/javaparser/javaparser/pull/5119) by [@jlerbsc](https://github.com/jlerbsc))
+* Add thread-scoped StaticJavaParser configuration reset (PR [#5117](https://github.com/javaparser/javaparser/pull/5117) by [@sylviauwa748](https://github.com/sylviauwa748))
+* Clean up BulkParseTest and drop the OkHttp test dependency (PR [#5116](https://github.com/javaparser/javaparser/pull/5116) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: keep exact symbol-solver assertions under JDK 21 guards (PR [#5110](https://github.com/javaparser/javaparser/pull/5110) by [@kalayciburak](https://github.com/kalayciburak))
+* Refs #5077: auto-detect StaticJavaParser reset via JUnit extension, covering classes outside AbstractSymbolResolutionTest (PR [#5107](https://github.com/javaparser/javaparser/pull/5107) by [@sylviauwa748](https://github.com/sylviauwa748))
+* refactor: resolve method usages via type-level getAllMethodsAsUsages (#5081) (PR [#5084](https://github.com/javaparser/javaparser/pull/5084) by [@jlerbsc](https://github.com/jlerbsc))
+* Enable sortPom in Spotless for POM formatting (PR [#5073](https://github.com/javaparser/javaparser/pull/5073) by [@verhasi](https://github.com/verhasi))
+* build: restore OSGi support accidentally reverted by #5019 (fixes #1477) (PR [#5068](https://github.com/javaparser/javaparser/pull/5068) by [@jlerbsc](https://github.com/jlerbsc))
+* Remove redundant Spotless configuration (trimTrailingWhitespace, endWithNewline) (PR [#5060](https://github.com/javaparser/javaparser/pull/5060) by [@verhasi](https://github.com/verhasi))
+* Refactor: unify duplicated method resolution logic in MethodResolutionLogic (PR [#5051](https://github.com/javaparser/javaparser/pull/5051) by [@jlerbsc](https://github.com/jlerbsc))
+* fix(#2684): widen NameExpr.resolve() to return ResolvedDeclaration, add type-name fallback (PR [#5032](https://github.com/javaparser/javaparser/pull/5032) by [@jlerbsc](https://github.com/jlerbsc))
+
+### Removed
+
+* ci: remove AppVeyor, already covered by GitHub Actions (fixes #5234) (PR [#5235](https://github.com/javaparser/javaparser/pull/5235) by [@jlerbsc](https://github.com/jlerbsc))
+
+### Fixed
+
+* fix: print changes to the written type of declarations (fixes #4746) (PR [#5316](https://github.com/javaparser/javaparser/pull/5316) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: report lambda parameters not followed by "->" (fixes #3446) (PR [#5309](https://github.com/javaparser/javaparser/pull/5309) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve array clone() as public, returning T[] (fixes #3549) (PR [#5307](https://github.com/javaparser/javaparser/pull/5307) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: keep jjMoveNfa_0 below the JIT huge method limit (fixes #5247) (PR [#5301](https://github.com/javaparser/javaparser/pull/5301) by [@jlerbsc](https://github.com/jlerbsc))
+* ci: exclude flaky ubuntu-latest / JDK 10 job (PR [#5295](https://github.com/javaparser/javaparser/pull/5295) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve names qualified by any member type (fixes #5272, #5273) (PR [#5274](https://github.com/javaparser/javaparser/pull/5274) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: ignore comments in qualified supertype names (fixes #5268) (PR [#5269](https://github.com/javaparser/javaparser/pull/5269) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve qualified interface supertypes in scope (fixes #5264) (PR [#5267](https://github.com/javaparser/javaparser/pull/5267) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: report every direct supertype of classes and records in getAncestors() (fixes #5263, #5265) (PR [#5266](https://github.com/javaparser/javaparser/pull/5266) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve permits clause types in enclosing scope (fixes #5259) (PR [#5262](https://github.com/javaparser/javaparser/pull/5262) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve enum/record clause types in enclosing scope (fixes #5255) (PR [#5260](https://github.com/javaparser/javaparser/pull/5260) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve enum/interface supertypes in enclosing scope (fixes #5254) (PR [#5258](https://github.com/javaparser/javaparser/pull/5258) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: name the record declaration in its toString (fixes #5256) (PR [#5257](https://github.com/javaparser/javaparser/pull/5257) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: parse javadoc block tags and description in linear time (PR [#5246](https://github.com/javaparser/javaparser/pull/5246) by [@zayeem06](https://github.com/zayeem06))
+* fix: enforce relative entry paths in SourceZip callbacks (PR [#5244](https://github.com/javaparser/javaparser/pull/5244) by [@zayeem06](https://github.com/zayeem06))
+* Address PR 5242 Feedback (PR [#5243](https://github.com/javaparser/javaparser/pull/5243) by [@johannescoetzee](https://github.com/johannescoetzee))
+* Fix TypeVariable resolution when used as MethodReferenceExpr scope (PR [#5242](https://github.com/javaparser/javaparser/pull/5242) by [@johannescoetzee](https://github.com/johannescoetzee))
+* fix: escape backslashes in DotPrinter labels (PR [#5240](https://github.com/javaparser/javaparser/pull/5240) by [@zayeem06](https://github.com/zayeem06))
+* fix: trim trailing whitespace of comments in linear time (PR [#5237](https://github.com/javaparser/javaparser/pull/5237) by [@zayeem06](https://github.com/zayeem06))
+* Fix canCompleteNormally and isReachable in ControlFlowLogic (PR [#5233](https://github.com/javaparser/javaparser/pull/5233) by [@johannescoetzee](https://github.com/johannescoetzee))
+* Fix crash when resolving an array scope type for method references (PR [#5231](https://github.com/javaparser/javaparser/pull/5231) by [@johannescoetzee](https://github.com/johannescoetzee))
+* Synchronize facade cache clearing (PR [#5230](https://github.com/javaparser/javaparser/pull/5230) by [@Luro02](https://github.com/Luro02))
+* fix: stop resolving names through subpackages (fixes #4190) (PR [#5225](https://github.com/javaparser/javaparser/pull/5225) by [@jlerbsc](https://github.com/jlerbsc))
+* Preserve balanced braces in inline Javadoc tags (PR [#5222](https://github.com/javaparser/javaparser/pull/5222) by [@Shubchynskyi](https://github.com/Shubchynskyi))
+* test: rewrite issue113 resources without proprietary header (fixes #5218) (PR [#5220](https://github.com/javaparser/javaparser/pull/5220) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve declarations without the symbol resolver of their unit (fixes #5015, fixes #4939) (PR [#5216](https://github.com/javaparser/javaparser/pull/5216) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: implement isAssignableBy for annotation declarations (fixes #1836) (PR [#5211](https://github.com/javaparser/javaparser/pull/5211) by [@jather](https://github.com/jather))
+* fix: preserve C-style array brackets in the lexical preserving printer (PR [#5207](https://github.com/javaparser/javaparser/pull/5207) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: handle escaping in CharLiteralExpr and valid formats in literal setters (PR [#5203](https://github.com/javaparser/javaparser/pull/5203) by [@Hrushikesh-ramilla](https://github.com/Hrushikesh-ramilla))
+* fix: infer type variables through extends wildcards (fixes #4831) (PR [#5198](https://github.com/javaparser/javaparser/pull/5198) by [@jlerbsc](https://github.com/jlerbsc))
+* test: re-enable containerType tests for enum and interface declarations (PR [#5187](https://github.com/javaparser/javaparser/pull/5187) by [@sharanggupta](https://github.com/sharanggupta))
+* fix: match node meta models on exact class (fixes #5189) (PR [#5183](https://github.com/javaparser/javaparser/pull/5183) by [@zayeem06](https://github.com/zayeem06))
+* Fix indentation of an added member that carries an annotation (#5174) (PR [#5182](https://github.com/javaparser/javaparser/pull/5182) by [@Lyin-OTTF](https://github.com/Lyin-OTTF))
+* Fix #2310: Node range for identifier in C-style array declarations no longer includes brackets (PR [#5181](https://github.com/javaparser/javaparser/pull/5181) by [@Jroliso](https://github.com/Jroliso))
+* fix: remove separators together with the removed child (fixes #4074) (PR [#5180](https://github.com/javaparser/javaparser/pull/5180) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: match children before tokens in reshuffled differences (PR [#5179](https://github.com/javaparser/javaparser/pull/5179) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: translate the \s escape in string and char literals (PR [#5177](https://github.com/javaparser/javaparser/pull/5177) by [@ybai08](https://github.com/ybai08))
+* fix: notify observers from the typed literal setters (PR [#5176](https://github.com/javaparser/javaparser/pull/5176) by [@ybai08](https://github.com/ybai08))
+* fix: reject array brackets on inferred lambda parameters (fixes #5170) (PR [#5171](https://github.com/javaparser/javaparser/pull/5171) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: preserve method-body recovery ranges and continue parsing (PR [#5169](https://github.com/javaparser/javaparser/pull/5169) by [@mvanhorn](https://github.com/mvanhorn))
+* Make least upper bound computation conform to JLS 4.10.4 (fixes #5158) (PR [#5159](https://github.com/javaparser/javaparser/pull/5159) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: skip type variables matched against themselves (fixes #4625) (PR [#5157](https://github.com/javaparser/javaparser/pull/5157) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve overloads that only differ by type variables of their declaring type (fixes #4628) (PR [#5154](https://github.com/javaparser/javaparser/pull/5154) by [@jlerbsc](https://github.com/jlerbsc))
+* Preserve unary operator token boundaries in all printers (PR [#5151](https://github.com/javaparser/javaparser/pull/5151) by [@PHJ2000](https://github.com/PHJ2000))
+* fix: primitive arrays are invariant in method resolution (fixes #4991) (PR [#5147](https://github.com/javaparser/javaparser/pull/5147) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: tolerate unresolvable ancestors at any depth (fixes #4985) (PR [#5145](https://github.com/javaparser/javaparser/pull/5145) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve qualified nested types against members only (fixes #5140) (PR [#5141](https://github.com/javaparser/javaparser/pull/5141) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve qualified calls against members only (fixes #5105) (PR [#5139](https://github.com/javaparser/javaparser/pull/5139) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: spell keywords from their literal, not the enum constant name (PR [#5129](https://github.com/javaparser/javaparser/pull/5129) by [@jlerbsc](https://github.com/jlerbsc))
+* build: guard against default-locale case conversions (fixes #3018) (PR [#5128](https://github.com/javaparser/javaparser/pull/5128) by [@jlerbsc](https://github.com/jlerbsc))
+* build: keep the byte-buddy agent in the test modules' argLine (PR [#5127](https://github.com/javaparser/javaparser/pull/5127) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: resolve a type's own type parameters before the enclosing scope (PR [#5126](https://github.com/javaparser/javaparser/pull/5126) by [@ellamongo](https://github.com/ellamongo))
+* fix: resolve ::new to its constructor declaration (fixes #4933) (PR [#5124](https://github.com/javaparser/javaparser/pull/5124) by [@jlerbsc](https://github.com/jlerbsc))
+* Make identifier and keyword case conversions locale-independent (PR [#5121](https://github.com/javaparser/javaparser/pull/5121) by [@dylanpulver](https://github.com/dylanpulver))
+* Fix malformed Javadocs (PR [#5112](https://github.com/javaparser/javaparser/pull/5112) by [@skrcode](https://github.com/skrcode))
+* Refs #5077: reset test parser config per test; SourceFileInfoExtractor no longer mutates the global configuration (PR [#5102](https://github.com/javaparser/javaparser/pull/5102) by [@sylviauwa748](https://github.com/sylviauwa748))
+* fix: match one-line Markdown comments in lexical preservation (PR [#5100](https://github.com/javaparser/javaparser/pull/5100) by [@kalayciburak](https://github.com/kalayciburak))
+* Fix/5089 inference variable name collision (PR [#5090](https://github.com/javaparser/javaparser/pull/5090) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: prevent trailing line comment from being duplicated across sibling nodes (PR [#5088](https://github.com/javaparser/javaparser/pull/5088) by [@fudianchn](https://github.com/fudianchn))
+* Make PrimitiveType keyword generation locale-independent (PR [#5086](https://github.com/javaparser/javaparser/pull/5086) by [@tarann26](https://github.com/tarann26))
+* fix: substitute type arguments into declared method usages (#5080) (PR [#5083](https://github.com/javaparser/javaparser/pull/5083) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: refine method reference return type on parameterized scope (#4989) (PR [#5081](https://github.com/javaparser/javaparser/pull/5081) by [@jlerbsc](https://github.com/jlerbsc))
+* fix: describe lambda parameter types without a spurious '? super' prefix (PR [#5076](https://github.com/javaparser/javaparser/pull/5076) by [@arimu1](https://github.com/arimu1))
+* Remove stale Spotless Java 8 comment (PR [#5072](https://github.com/javaparser/javaparser/pull/5072) by [@verhasi](https://github.com/verhasi))
+* fix(#4439): convert TreeVisitorValidator to be iterative (PR [#5064](https://github.com/javaparser/javaparser/pull/5064) by [@ethan-godden](https://github.com/ethan-godden))
+* Fix lexical error for Unicode escapes with multiple u characters (#5012) (PR [#5062](https://github.com/javaparser/javaparser/pull/5062) by [@kamilkrzywanski](https://github.com/kamilkrzywanski))
+* Fix MethodAmbiguityException when resolving overloaded methods with functional interface parameters (#3037) (PR [#5050](https://github.com/javaparser/javaparser/pull/5050) by [@jlerbsc](https://github.com/jlerbsc))
+* Fix parsing of annotation member declarations with array dimensions after parentheses (issue #3649) (PR [#5048](https://github.com/javaparser/javaparser/pull/5048) by [@jlerbsc](https://github.com/jlerbsc))
+* Fix StackOverflowError on type resolution with self-referential generics (#3940) (PR [#5047](https://github.com/javaparser/javaparser/pull/5047) by [@jlerbsc](https://github.com/jlerbsc))
+* Fix resolution of relative nested type names inherited from ancestors (#3550) (PR [#5046](https://github.com/javaparser/javaparser/pull/5046) by [@jlerbsc](https://github.com/jlerbsc))
+* Fix circular static import causing stackoverflow (PR [#4982](https://github.com/javaparser/javaparser/pull/4982) by [@ellamongo](https://github.com/ellamongo))
+
+### Security
+
+* Adds a Security Policy (PR [#5067](https://github.com/javaparser/javaparser/pull/5067) by [@jlerbsc](https://github.com/jlerbsc))
+
+### Developer Changes
+
+* fix(deps): update dependency com.google.guava:guava to v33.8.0 (PR [#5217](https://github.com/javaparser/javaparser/pull/5217) by [@renovate[bot]](https://github.com/apps/renovate))
+* fix(deps): update byte-buddy.version to v1.18.16-jdk5 (PR [#5191](https://github.com/javaparser/javaparser/pull/5191) by [@renovate[bot]](https://github.com/apps/renovate))
+* chore(deps): update actions/setup-java action to v6 (PR [#5103](https://github.com/javaparser/javaparser/pull/5103) by [@renovate[bot]](https://github.com/apps/renovate))
+* fix(deps): update dependency org.javassist:javassist to v3.33.0-ga (PR [#5101](https://github.com/javaparser/javaparser/pull/5101) by [@renovate[bot]](https://github.com/apps/renovate))
+* chore(deps): update actions/checkout action to v7.0.1 (PR [#5069](https://github.com/javaparser/javaparser/pull/5069) by [@renovate[bot]](https://github.com/apps/renovate))
+* chore(deps): update actions/cache action to v6 (PR [#5044](https://github.com/javaparser/javaparser/pull/5044) by [@renovate[bot]](https://github.com/apps/renovate))
+* chore(deps): update codecov/codecov-action action to v7 (PR [#5038](https://github.com/javaparser/javaparser/pull/5038) by [@renovate[bot]](https://github.com/apps/renovate))
+
+### Uncategorised
+
+* Clarify how to report and take over issues in the contributing guide (PR [#5280](https://github.com/javaparser/javaparser/pull/5280) by [@jlerbsc](https://github.com/jlerbsc))
+* docs: improve Difference class documentation (#3313) (PR [#5239](https://github.com/javaparser/javaparser/pull/5239) by [@yashdotdev13](https://github.com/yashdotdev13))
+* Fix unit test for issue #3649 (PR [#5049](https://github.com/javaparser/javaparser/pull/5049) by [@jlerbsc](https://github.com/jlerbsc))
+* test: add regression tests and document reentrancy invariant for issue #4781 (PR [#5045](https://github.com/javaparser/javaparser/pull/5045) by [@jlerbsc](https://github.com/jlerbsc))
+
+### :heart: Contributors
+
+Thank You to all contributors who worked on this release!
+
+* [@jlerbsc](https://github.com/jlerbsc)
+* [@zayeem06](https://github.com/zayeem06)
+* [@johannescoetzee](https://github.com/johannescoetzee)
+* [@yashdotdev13](https://github.com/yashdotdev13)
+* [@Luro02](https://github.com/Luro02)
+* [@Shubchynskyi](https://github.com/Shubchynskyi)
+* [@jather](https://github.com/jather)
+* [@u7299530](https://github.com/u7299530)
+* [@Hrushikesh-ramilla](https://github.com/Hrushikesh-ramilla)
+* [@agamal026](https://github.com/agamal026)
+* [@sharanggupta](https://github.com/sharanggupta)
+* [@Lyin-OTTF](https://github.com/Lyin-OTTF)
+* [@Jroliso](https://github.com/Jroliso)
+* [@heuuuee](https://github.com/heuuuee)
+* [@ybai08](https://github.com/ybai08)
+* [@mvanhorn](https://github.com/mvanhorn)
+* [@ainslec](https://github.com/ainslec)
+* [@PHJ2000](https://github.com/PHJ2000)
+* [@piyushjoshi01](https://github.com/piyushjoshi01)
+* [@mbarjak](https://github.com/mbarjak)
+* [@ellamongo](https://github.com/ellamongo)
+* [@dylanpulver](https://github.com/dylanpulver)
+* [@sylviauwa748](https://github.com/sylviauwa748)
+* [@skrcode](https://github.com/skrcode)
+* [@kalayciburak](https://github.com/kalayciburak)
+* [@fudianchn](https://github.com/fudianchn)
+* [@tarann26](https://github.com/tarann26)
+* [@arimu1](https://github.com/arimu1)
+* [@verhasi](https://github.com/verhasi)
+* [@ethan-godden](https://github.com/ethan-godden)
+* [@kamilkrzywanski](https://github.com/kamilkrzywanski)
+
 
 Version 3.28.2
 --------------

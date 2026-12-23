@@ -21,14 +21,19 @@
 
 package com.github.javaparser.ast.nodeTypes;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.comments.LineComment;
 import com.github.javaparser.ast.comments.TraditionalJavadocComment;
+import com.github.javaparser.javadoc.Javadoc;
+import com.github.javaparser.javadoc.description.JavadocDescription;
 import org.junit.jupiter.api.Test;
 
 class NodeWithJavadocTest {
@@ -62,5 +67,19 @@ class NodeWithJavadocTest {
 
         assertFalse(method.getJavadocComment().isPresent());
         assertFalse(method.getJavadoc().isPresent());
+    }
+
+    @Test
+    void setJavadocCommentUsesTheLineSeparatorOfTheNode() {
+        // A line separator different from the system one, so that the test fails on every platform
+        String eol = "\n".equals(System.lineSeparator()) ? "\r\n" : "\n";
+        FieldDeclaration field = StaticJavaParser.parse("class A {" + eol + "    int a;" + eol + "}" + eol)
+                .findFirst(FieldDeclaration.class)
+                .get();
+
+        field.setJavadocComment(new Javadoc(JavadocDescription.parseText("Doc.")));
+
+        assertEquals(
+                eol + " * Doc." + eol + " ", field.getJavadocComment().get().getContent());
     }
 }

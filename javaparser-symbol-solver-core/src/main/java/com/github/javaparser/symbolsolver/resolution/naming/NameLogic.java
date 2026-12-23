@@ -285,7 +285,10 @@ public class NameLogic {
         if (whenParentIs(CastExpr.class, name, (p, c) -> p.getType() == c)) {
             return NameRole.REFERENCE;
         }
-        if (whenParentIs(InstanceOfExpr.class, name, (p, c) -> p.getType() == c)) {
+        if (whenParentIs(InstanceOfExpr.class, name, (p, c) -> p.getType().orElse(null) == c)) {
+            return NameRole.REFERENCE;
+        }
+        if (whenParentIs(RecordPatternExpr.class, name, (p, c) -> p.getType() == c)) {
             return NameRole.REFERENCE;
         }
         if (whenParentIs(TypeExpr.class, name, (p, c) -> p.getType() == c)) {
@@ -849,7 +852,8 @@ public class NameLogic {
             return true;
         }
 
-        // 9. The type in a local variable declaration (§14.4, §14.14.1, §14.14.2, §14.20.3)
+        // 9. The type in a local variable declaration in either a statement (§14.4.2, §14.14.1, §14.14.2, §14.20.3) or
+        //    a pattern (§14.30.1)
 
         if (whenParentIs(
                 VariableDeclarator.class,
@@ -857,6 +861,9 @@ public class NameLogic {
                 (p1, c1) -> p1.getType() == c1
                         && whenParentIs(VariableDeclarationExpr.class, p1, (p2, c2) -> p2.getVariables()
                                 .contains(c2)))) {
+            return true;
+        }
+        if (whenParentIs(TypePatternExpr.class, name, (p, c) -> p.getType() == c)) {
             return true;
         }
 
@@ -901,7 +908,15 @@ public class NameLogic {
 
         // 15. The type that follows the instanceof relational operator (§15.20.2)
 
-        if (whenParentIs(InstanceOfExpr.class, name, (p, c) -> p.getType() == c)) {
+        if (whenParentIs(InstanceOfExpr.class, name, (p, c) -> p.getType().orElse(null) == c)) {
+            return true;
+        }
+
+        // The type of a record pattern (§14.30.1) is not listed by §6.5.1, but it can only be a type: it is classified
+        // as
+        // a type name, like the type of a type pattern.
+
+        if (whenParentIs(RecordPatternExpr.class, name, (p, c) -> p.getType() == c)) {
             return true;
         }
 

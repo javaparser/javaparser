@@ -33,6 +33,7 @@ import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.stmt.SwitchEntry;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
+import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.printer.lexicalpreservation.AbstractLexicalPreservingTest;
 import com.github.javaparser.printer.lexicalpreservation.LexicalPreservingPrinter;
 import org.junit.jupiter.api.*;
@@ -127,6 +128,22 @@ class StatementTransformationsTest extends AbstractLexicalPreservingTest {
         NodeList<Statement> statements = stmt.asSwitchStmt().getEntry(0).getStatements();
         statements.set(0, statements.get(0).clone());
         assertTransformedToString(code.replaceAll("OldBox", "NewBox"), stmt);
+    }
+
+    @Test
+    void addedRecordPatternHasNoSpaceBeforeParenthesis() {
+        String code = "switch (o) { case Box(Object b) -> {} default -> {} }";
+        Statement stmt = consider(code);
+        RecordPatternExpr box = stmt.findFirst(RecordPatternExpr.class).get();
+        box.getPatternList()
+                .set(
+                        0,
+                        new RecordPatternExpr(
+                                new NodeList<>(),
+                                new ClassOrInterfaceType(null, "Point"),
+                                new NodeList<>(new TypePatternExpr(
+                                        new NodeList<>(), PrimitiveType.intType(), new SimpleName("x")))));
+        assertTransformedToString("switch (o) { case Box(Point(int x)) -> {} default -> {} }", stmt);
     }
 
     @Test

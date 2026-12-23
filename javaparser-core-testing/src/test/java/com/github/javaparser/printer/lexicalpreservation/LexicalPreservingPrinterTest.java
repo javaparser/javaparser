@@ -229,8 +229,12 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         Node t2 = field.getVariable(0).getType();
         NodeText nodeText = LexicalPreservingPrinter.getOrCreateNodeText(field);
         assertEquals(
-                Arrays.asList("ParseResult", "<", "T", ">", " ", "result", ";"),
+                Arrays.asList("ParseResult<T>", " ", "result", ";"),
                 nodeText.getElements().stream().map(TextElement::expand).collect(Collectors.toList()));
+        NodeText typeNodeText = LexicalPreservingPrinter.getOrCreateNodeText(t);
+        assertEquals(
+                Arrays.asList("ParseResult", "<", "T", ">"),
+                typeNodeText.getElements().stream().map(TextElement::expand).collect(Collectors.toList()));
     }
 
     @Test
@@ -763,7 +767,8 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         cu.getClassByName("ASimpleClass").get().setName("MyRenamedClass");
         MethodDeclaration setter = cu.getClassByName("MyRenamedClass").get().addMethod("setAField", PUBLIC);
         assertEquals(
-                "public void setAField() {" + LineSeparator.SYSTEM + "    }", LexicalPreservingPrinter.print(setter));
+                "public void setAField() {" + cu.getLineEndingStyleOrDefault(LineSeparator.SYSTEM) + "    }",
+                LexicalPreservingPrinter.print(setter));
     }
 
     @Test

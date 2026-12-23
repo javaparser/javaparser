@@ -4,7 +4,7 @@
 
     <groupId>com.github.javaparser</groupId>
     <artifactId>javaparser-parent</artifactId>
-    <version>3.29.0-SNAPSHOT</version>
+    <version>3.29.1-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>javaparser-parent</name>
@@ -179,7 +179,7 @@
         -->
         <test.locale.args/>
         <argLine>-javaagent:'${settings.localRepository}/net/bytebuddy/byte-buddy-agent/${byte-buddy.version}/byte-buddy-agent-${byte-buddy.version}.jar' ${test.locale.args}</argLine>
-        <build.timestamp>2026-05-31T00:00:00Z</build.timestamp>
+        <build.timestamp>2026-12-15T00:00:00Z</build.timestamp>
         <jacoco.javaagent/>
 
         <!--
@@ -428,7 +428,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.6.1</version>
+                    <version>3.7.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>

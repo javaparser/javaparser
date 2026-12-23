@@ -573,9 +573,10 @@ public class ModifierVisitor<A> implements GenericVisitor<Visitable, A> {
         Expression expression = (Expression) n.getExpression().accept(this, arg);
         PatternExpr pattern =
                 n.getPattern().map(s -> (PatternExpr) s.accept(this, arg)).orElse(null);
-        ReferenceType type = (ReferenceType) n.getType().accept(this, arg);
+        ReferenceType type =
+                n.getType().map(s -> (ReferenceType) s.accept(this, arg)).orElse(null);
         Comment comment = n.getComment().map(s -> (Comment) s.accept(this, arg)).orElse(null);
-        if (expression == null || type == null) return null;
+        if (expression == null) return null;
         n.setExpression(expression);
         n.setPattern(pattern);
         n.setType(type);

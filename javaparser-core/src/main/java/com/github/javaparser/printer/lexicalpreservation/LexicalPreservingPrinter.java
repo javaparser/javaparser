@@ -29,16 +29,19 @@ import static java.util.stream.Collectors.toList;
 
 import com.github.javaparser.JavaToken;
 import com.github.javaparser.Range;
+import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.comments.*;
+import com.github.javaparser.ast.nodeTypes.NodeWithVariables;
 import com.github.javaparser.ast.observer.AstObserver;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.observer.PropagatingAstObserver;
 import com.github.javaparser.ast.type.PrimitiveType;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.ast.visitor.TreeVisitor;
 import com.github.javaparser.printer.ConcreteSyntaxModel;
 import com.github.javaparser.printer.Printer;
@@ -80,7 +83,7 @@ public class LexicalPreservingPrinter {
      * The observer is responsible for detecting modifications to specific types
      * of nodes and updating the lexical preservation data accordingly.
      */
-    private static AstObserver observer;
+    private static Observer observer;
 
     /**
      * The nodetext for a node is stored in the node's data field. This is the key to set and retrieve it.
@@ -108,9 +111,7 @@ public class LexicalPreservingPrinter {
      */
     public static <N extends Node> N setup(N node) {
         assertNotNull(node);
-        if (observer == null) {
-            observer = createObserver();
-        }
+        AstObserver observer = getOrCreateObserver();
         node.getTokenRange().ifPresent(r -> {
             storeInitialText(node);
             // Setup observer
@@ -131,8 +132,14 @@ public class LexicalPreservingPrinter {
     //
     // Constructor and setup
     //
-    private static AstObserver createObserver() {
-        return new LexicalPreservingPrinter.Observer();
+    /*
+     * Returns the observer shared by all the trees, created the first time it is needed.
+     */
+    private static Observer getOrCreateObserver() {
+        if (observer == null) {
+            observer = new Observer();
+        }
+        return observer;
     }
 
     private static class Observer extends PropagatingAstObserver {
@@ -147,8 +154,9 @@ public class LexicalPreservingPrinter {
             if (property == ObservableProperty.RANGE || property == ObservableProperty.COMMENTED_NODE) {
                 return;
             }
-            // Handle node replacements with TokenOwnerDetector
-            if (oldValue instanceof Node && newValue instanceof Node) {
+            // Handle node replacements with TokenOwnerDetector, when the tokens of the observed node are not in a
+            // text of its own
+            if (oldValue instanceof Node && newValue instanceof Node && !isAvailableOn(observedNode)) {
                 Node oldNode = (Node) oldValue;
                 Node newNode = (Node) newValue;
                 // Find the actual token owner
@@ -160,12 +168,8 @@ public class LexicalPreservingPrinter {
                         // Regenerate the token owner's NodeText instead of the observed node
                         LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(
                                 tokenOwnerText, tokenOwner, property, oldValue, newValue);
-                        // Early exit - we've handled the change, unless the observed node also prints part of
-                        // the type: a variable declarator prints the brackets written after its name (int a[]),
-                        // so its own text must be updated as well when its type changes
-                        if (!(observedNode instanceof VariableDeclarator && property == ObservableProperty.TYPE)) {
-                            return;
-                        }
+                        // Early exit - we've handled the change
+                        return;
                     }
                 }
             }
@@ -198,32 +202,20 @@ public class LexicalPreservingPrinter {
                      * }
                      * }
                      */
-                    // Extract the existing indentation of the line where we'll insert the comment
-                    List<TextElement> precedingElements = nodeText.getElements().subList(0, index);
-                    List<TextElement> existingIndent =
-                            IndentationCalculator.computeFromPrecedingElements(precedingElements);
-                    // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
-                    LineSeparator lineSeparator = observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-                    for (TokenTextElement element : makeCommentTokens((Comment) newValue)) {
-                        nodeText.addElement(index++, element);
-                    }
-                    // Insert EOL
-                    nodeText.addToken(index, eolTokenKind(lineSeparator), lineSeparator.asRawString());
-                    index++;
-                    // Restore the indentation for the node that follows
-                    for (TextElement indentElement : existingIndent) {
-                        if (indentElement instanceof TokenTextElement) {
-                            TokenTextElement tokenElement = (TokenTextElement) indentElement;
-                            nodeText.addElement(
-                                    index++, new TokenTextElement(tokenElement.getTokenKind(), tokenElement.getText()));
-                        }
-                    }
+                    insertComment(
+                            nodeText,
+                            index,
+                            (Comment) newValue,
+                            IndentationCalculator.computeFromPrecedingElements(
+                                    nodeText.getElements().subList(0, index)),
+                            observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
                 } else if (newValue == null) {
                     // this case corresponds to a deletion of a comment
                     if (oldValue instanceof Comment) {
                         if (((Comment) oldValue).isOrphan()) {
                             nodeText = getOrCreateNodeText(observedNode);
                         }
+                        nodeText = findTextHolding((Comment) oldValue, nodeText);
                         Pair<Integer, Integer> indexAndCount =
                                 getIndexAndCountOfCommentTokens((Comment) oldValue, nodeText);
                         int index = indexAndCount.a;
@@ -241,6 +233,7 @@ public class LexicalPreservingPrinter {
                     }
                 } else {
                     // this is a replacement of a comment
+                    nodeText = findTextHolding((Comment) oldValue, nodeText);
                     List<TokenTextElement> matchingTokens =
                             findTokenTextElementForComment((Comment) oldValue, nodeText);
                     if ((oldValue instanceof MarkdownComment && matchingTokens.isEmpty())
@@ -250,11 +243,13 @@ public class LexicalPreservingPrinter {
                     Comment newComment = (Comment) newValue;
                     TokenTextElement firstMatchingElement = matchingTokens.get(0);
                     int index = nodeText.findElement(firstMatchingElement.and(firstMatchingElement.matchByRange()));
+                    List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
+                            nodeText.getElements().subList(0, index));
                     // When replacing a MarkdownComment, all matching tokens must be removed before adding new ones
                     for (int i = 0; i < matchingTokens.size(); i++) {
                         nodeText.removeElement(index);
                     }
-                    for (TokenTextElement newElement : makeCommentTokens(newComment)) {
+                    for (TokenTextElement newElement : makeCommentTokens(newComment, indentationText(existingIndent))) {
                         nodeText.addElement(index++, newElement);
                     }
                 }
@@ -264,6 +259,40 @@ public class LexicalPreservingPrinter {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+        }
+
+        /*
+         * The text that holds a comment, starting from the text where it is expected: the comment is held by a text
+         * nested in it when it is written inside the type written in front of the variables of a declaration, whose
+         * text belongs to that type.
+         */
+        private NodeText findTextHolding(Comment comment, NodeText nodeText) {
+            if (holds(nodeText, comment) || !comment.hasRange()) {
+                return nodeText;
+            }
+            for (TextElement element : nodeText.getElements()) {
+                if (element instanceof ChildTextElement) {
+                    Node child = ((ChildTextElement) element).getChild();
+                    if (child.hasRange()
+                            && child.getRange()
+                                    .get()
+                                    .contains(comment.getRange().get())) {
+                        NodeText childText = findTextHolding(comment, getOrCreateNodeText(child));
+                        if (holds(childText, comment)) {
+                            return childText;
+                        }
+                    }
+                }
+            }
+            return nodeText;
+        }
+
+        // A comment is held by a text as a child, or as a token
+        private boolean holds(NodeText nodeText, Comment comment) {
+            return nodeText.tryToFindChild(comment) != NodeText.NOT_FOUND
+                    || nodeText.getElements().stream()
+                            .anyMatch(element -> element instanceof TokenTextElement
+                                    && element.getRange().equals(comment.getRange()));
         }
 
         private boolean isCompleteLine(List<TextElement> elements, int index) {
@@ -362,11 +391,64 @@ public class LexicalPreservingPrinter {
             return tokens;
         }
 
-        private List<TokenTextElement> makeCommentTokens(Comment newComment) {
+        /*
+         * The text of the given indentation elements.
+         */
+        private String indentationText(List<TextElement> indentation) {
+            StringBuilder sb = new StringBuilder();
+            for (TextElement element : indentation) {
+                sb.append(element.expand());
+            }
+            return sb.toString();
+        }
+
+        /*
+         * The following lines of a Javadoc built in code have no indentation, unlike those of a parsed one. Like the
+         * pretty printer, give every following line that is not blank the indentation of the commented node, followed
+         * by the space that aligns its leading asterisk under the first asterisk of the header.
+         */
+        private String indentFollowingJavadocLines(String text, String indentation) {
+            return text.replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation + " ");
+        }
+
+        /*
+         * Inserts a comment at the given index, followed by an end of line and by the given indentation, which is the
+         * one of the current line.
+         */
+        private void insertComment(
+                NodeText nodeText,
+                int index,
+                Comment comment,
+                List<TextElement> existingIndent,
+                LineSeparator lineSeparator) {
+            // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
+            for (TokenTextElement element : makeCommentTokens(comment, indentationText(existingIndent))) {
+                nodeText.addElement(index++, element);
+            }
+            // Insert EOL
+            nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
+            // Restore the indentation for the node that follows
+            for (TextElement indentElement : existingIndent) {
+                if (indentElement instanceof TokenTextElement) {
+                    TokenTextElement tokenElement = (TokenTextElement) indentElement;
+                    nodeText.addElement(
+                            index++, new TokenTextElement(tokenElement.getTokenKind(), tokenElement.getText()));
+                }
+            }
+        }
+
+        /*
+         * The tokens of a comment set on a node whose line starts with the given indentation.
+         */
+        private List<TokenTextElement> makeCommentTokens(Comment newComment, String indentation) {
             List<TokenTextElement> tokens = new ArrayList<>();
-            if (newComment.isJavadocComment()) {
+            // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is made of line comment tokens
+            if (newComment.isTraditionalJavadocComment()) {
                 TokenTextElement t = new TokenTextElement(
-                        JAVADOC_COMMENT, newComment.getHeader() + newComment.getContent() + newComment.getFooter());
+                        JAVADOC_COMMENT,
+                        indentFollowingJavadocLines(
+                                newComment.getHeader() + newComment.getContent() + newComment.getFooter(),
+                                indentation));
                 tokens.add(t);
             } else if (newComment.isLineComment()) {
                 TokenTextElement t =
@@ -382,7 +464,11 @@ public class LexicalPreservingPrinter {
                 throw new UnsupportedOperationException(
                         "Unknown type of comment: " + newComment.getClass().getSimpleName());
             }
-            return tokens;
+            // The tokens have the range of the comment, if any, because a comment is searched by its range
+            Range range = newComment.getRange().orElse(null);
+            return tokens.stream()
+                    .map(t -> new TokenTextElement(new JavaToken(range, t.getTokenKind(), t.getText(), null, null)))
+                    .collect(toList());
         }
 
         private Pair<Integer, Integer> getIndexAndCountOfCommentTokens(Comment oldValue, NodeText nodeText) {
@@ -458,13 +544,20 @@ public class LexicalPreservingPrinter {
             return childValue.getContent().equals(oldValue.getContent());
         }
 
+        // The indentation printed in front of the following lines of a Javadoc is not part of its content when the
+        // comment was built in code, so it is ignored when matching its token.
+        private String stripIndentationOfFollowingLines(String content) {
+            return content.replaceAll("(\\r\\n|\\r|\\n)[ \\t]+", "$1");
+        }
+
         private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, NodeText nodeText) {
             List<TokenTextElement> matchingTokens;
             if (oldValue instanceof TraditionalJavadocComment) {
                 matchingTokens = nodeText.getElements().stream()
                         .filter(e -> e.isToken(JAVADOC_COMMENT))
                         .map(e -> (TokenTextElement) e)
-                        .filter(t -> t.getText().equals(oldValue.asString()))
+                        .filter(t -> stripIndentationOfFollowingLines(t.getText())
+                                .equals(stripIndentationOfFollowingLines(oldValue.asString())))
                         .collect(toList());
             } else if (oldValue instanceof BlockComment) {
                 matchingTokens = nodeText.getElements().stream()
@@ -614,6 +707,25 @@ public class LexicalPreservingPrinter {
         }
     }
 
+    /*
+     * Writes the comment of a node, if any, in front of that node in the text of its container, where the setup writes
+     * it too. Only the text of a compilation unit contains its own comment, because it has no container.
+     */
+    static void writeCommentOfChild(Node child, Node container, NodeText containerText) {
+        Comment comment = child.getComment().orElse(null);
+        int index = containerText.tryToFindChild(child);
+        if (comment == null || index == NodeText.NOT_FOUND) {
+            return;
+        }
+        List<TextElement> precedingElements = containerText.getElements().subList(0, index);
+        // The line of the node may start before the text of the container
+        List<TextElement> indentation = precedingElements.stream().anyMatch(TextElement::isNewline)
+                ? IndentationCalculator.computeFromPrecedingElements(precedingElements)
+                : findIndentation(container);
+        LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+        getOrCreateObserver().insertComment(containerText, index, comment, indentation, lineSeparator);
+    }
+
     /**
      * Stores the initial textual representation for all nodes in the AST.
      * This method creates a NodeText object for each node that captures:
@@ -633,11 +745,14 @@ public class LexicalPreservingPrinter {
         // on a list but as they were organized in a tree. At each time we select only the branch corresponding to the
         // range of interest and ignore all other branches
         root.getTokenRange().ifPresent(rootTokenRange -> {
+            WrittenTypes writtenTypes = new WrittenTypes(root);
             for (JavaToken token : rootTokenRange) {
                 Range tokenRange =
                         token.getRange().orElseThrow(() -> new RuntimeException("Token without range: " + token));
-                Node owner = root.findByRange(tokenRange)
-                        .orElseThrow(() -> new RuntimeException("Token without node owning it: " + token));
+                Node owner = writtenTypes.owner(
+                        root.findByRange(tokenRange)
+                                .orElseThrow(() -> new RuntimeException("Token without node owning it: " + token)),
+                        tokenRange);
                 if (!tokensByNode.containsKey(owner)) {
                     tokensByNode.put(owner, new LinkedList<>());
                 }
@@ -648,12 +763,107 @@ public class LexicalPreservingPrinter {
 
                 @Override
                 public void process(Node node) {
-                    if (!node.isPhantom()) {
-                        storeInitialTextForOneNode(node, tokensByNode.get(node));
+                    if (!node.isPhantom() || writtenTypes.contains(node)) {
+                        storeInitialTextForOneNode(node, tokensByNode.get(node), writtenTypes.textChildren(node));
                     }
                 }
             }.visitBreadthFirst(root);
         });
+    }
+
+    /**
+     * The types written in front of the variables of the field and local variable declarations.
+     *
+     * <p>Such a type is written once, but each variable holds its own copy of it, outside its range: these copies are
+     * phantom nodes, so the tokens of the written type would be left to the declaration. The concrete syntax model
+     * prints the declaration with its maximum common type as a child: the text of the declaration is built the same
+     * way, the written type being the maximum common type, with the tokens and the comments it contains.
+     */
+    private static class WrittenTypes {
+
+        // The written type of each declaration
+        private final Map<Node, Type> typeByDeclaration = new IdentityHashMap<>();
+
+        // The nodes of the written types
+        private final Set<Node> nodes = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        // The children of a declaration, such as comments, written inside its written type, by node of that type
+        private final Map<Node, List<Node>> childrenInside = new IdentityHashMap<>();
+
+        WrittenTypes(Node root) {
+            root.walk(node -> {
+                if (node instanceof NodeWithVariables) {
+                    ((NodeWithVariables<?>) node)
+                            .getMaximumCommonType()
+                            .filter(Node::hasRange)
+                            .ifPresent(type -> add(node, type));
+                }
+            });
+        }
+
+        private void add(Node declaration, Type type) {
+            typeByDeclaration.put(declaration, type);
+            type.walk(nodes::add);
+            for (Node child : declaration.getChildNodes()) {
+                if (child.hasRange()) {
+                    findByRange(type, child.getRange().get()).ifPresent(node -> childrenInside
+                            .computeIfAbsent(node, k -> new ArrayList<>())
+                            .add(child));
+                }
+            }
+        }
+
+        boolean contains(Node node) {
+            return nodes.contains(node);
+        }
+
+        /**
+         * The owner of a token of the given range, the given node being the owner found among the nodes that are not
+         * phantom nodes.
+         */
+        Node owner(Node node, Range range) {
+            Type type = typeByDeclaration.get(node);
+            return type == null ? node : findByRange(type, range).orElse(node);
+        }
+
+        /**
+         * The children whose text is part of the text of the given node.
+         */
+        List<Node> textChildren(Node node) {
+            List<Node> children = new ArrayList<>();
+            Type type = typeByDeclaration.get(node);
+            for (Node child : node.getChildNodes()) {
+                boolean inText = nodes.contains(node) ? nodes.contains(child) : !child.isPhantom();
+                if (inText && (type == null || !isInside(type, child))) {
+                    children.add(child);
+                }
+            }
+            if (type != null) {
+                children.add(type);
+            }
+            children.addAll(childrenInside.getOrDefault(node, Collections.emptyList()));
+            return children;
+        }
+
+        private static boolean isInside(Type type, Node child) {
+            return child.hasRange() && findByRange(type, child.getRange().get()).isPresent();
+        }
+
+        /**
+         * Same as {@link Node#findByRange(Range)}, which does not search phantom nodes.
+         */
+        private static Optional<Node> findByRange(Node node, Range range) {
+            if (!node.hasRange() || !node.getRange().get().contains(range)) {
+                return Optional.empty();
+            }
+            for (Node child : node.getChildNodes()) {
+                Optional<Node> found = findByRange(child, range);
+                if (found.isPresent()) {
+                    return found;
+                }
+            }
+            return Optional.of(node);
+        }
     }
 
     /**
@@ -665,18 +875,16 @@ public class LexicalPreservingPrinter {
      *
      * @param node The parent node whose children should be processed
      */
-    private static void storeInitialTextForOneNode(Node node, List<JavaToken> nodeTokens) {
+    private static void storeInitialTextForOneNode(Node node, List<JavaToken> nodeTokens, List<Node> children) {
         if (nodeTokens == null) {
             nodeTokens = Collections.emptyList();
         }
         List<Pair<Range, TextElement>> elements = new LinkedList<>();
-        for (Node child : node.getChildNodes()) {
-            if (!child.isPhantom()) {
-                if (!child.hasRange()) {
-                    throw new RuntimeException("Range not present on node " + child);
-                }
-                elements.add(new Pair<>(child.getRange().get(), new ChildTextElement(child)));
+        for (Node child : children) {
+            if (!child.hasRange()) {
+                throw new RuntimeException("Range not present on node " + child);
             }
+            elements.add(new Pair<>(child.getRange().get(), new ChildTextElement(child)));
         }
         for (JavaToken token : nodeTokens) {
             elements.add(new Pair<>(token.getRange().get(), new TokenTextElement(token)));
@@ -744,6 +952,10 @@ public class LexicalPreservingPrinter {
             interpret(node, ConcreteSyntaxModel.forClass(node.getClass()), nodeText);
             return;
         }
+        if (node instanceof MarkdownComment) {
+            nodeText.addToken(SINGLE_LINE_COMMENT, ((MarkdownComment) node).getContent());
+            return;
+        }
         if (node instanceof TraditionalJavadocComment) {
             Comment comment = (TraditionalJavadocComment) node;
             nodeText.addToken(
@@ -781,16 +993,15 @@ public class LexicalPreservingPrinter {
         List<TextElement> initialIndentation = findIndentation(node);
         IndentationContext indentationContext = new IndentationContext(initialIndentation);
         boolean pendingIndentation = false;
-        // Add a comment and line separator if necessary
-        node.getComment().ifPresent(comment -> {
-            // new comment has no range so in this case we want to force the comment before the node
-            if (!comment.hasRange()) {
+        // A compilation unit has no container, so its comment is written in its own text
+        if (node instanceof CompilationUnit) {
+            node.getComment().ifPresent(comment -> {
                 LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
                 calculatedSyntaxModel.elements.add(
                         0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
                 calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
-            }
-        });
+            });
+        }
         List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
         for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {
             CsmElement element = elements.get(elementIndex);
@@ -806,7 +1017,9 @@ public class LexicalPreservingPrinter {
             }
             pendingIndentation = false;
             if (element instanceof LexicalDifferenceCalculator.CsmChild) {
-                nodeText.addChild(((LexicalDifferenceCalculator.CsmChild) element).getChild());
+                Node child = ((CsmChild) element).getChild();
+                nodeText.addChild(child);
+                writeCommentOfChild(child, node, nodeText);
             } else if (element instanceof CsmToken) {
                 CsmToken csmToken = (CsmToken) element;
                 nodeText.addToken(csmToken.getTokenType(), csmToken.getContent());
