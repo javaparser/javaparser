@@ -197,27 +197,11 @@ public class LexicalPreservingPrinter {
                      * }
                      * }
                      */
-                    // Extract the existing indentation of the line where we'll insert the comment
-                    List<TextElement> precedingElements = nodeText.getElements().subList(0, index);
-                    List<TextElement> existingIndent =
-                            IndentationCalculator.computeFromPrecedingElements(precedingElements);
-                    // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
-                    LineSeparator lineSeparator = observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-                    for (TokenTextElement element :
-                            makeCommentTokens((Comment) newValue, indentationText(existingIndent))) {
-                        nodeText.addElement(index++, element);
-                    }
-                    // Insert EOL
-                    nodeText.addToken(index, eolTokenKind(lineSeparator), lineSeparator.asRawString());
-                    index++;
-                    // Restore the indentation for the node that follows
-                    for (TextElement indentElement : existingIndent) {
-                        if (indentElement instanceof TokenTextElement) {
-                            TokenTextElement tokenElement = (TokenTextElement) indentElement;
-                            nodeText.addElement(
-                                    index++, new TokenTextElement(tokenElement.getTokenKind(), tokenElement.getText()));
-                        }
-                    }
+                    insertComment(
+                            nodeText,
+                            index,
+                            (Comment) newValue,
+                            observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
                 } else if (newValue == null) {
                     // this case corresponds to a deletion of a comment
                     if (oldValue instanceof Comment) {
@@ -421,6 +405,30 @@ public class LexicalPreservingPrinter {
         }
 
         /*
+         * Inserts a comment at the given index, followed by an end of line and by the indentation
+         * of the current line.
+         */
+        private void insertComment(NodeText nodeText, int index, Comment comment, LineSeparator lineSeparator) {
+            // Extract the existing indentation of the line where we'll insert the comment
+            List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
+                    nodeText.getElements().subList(0, index));
+            // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
+            for (TokenTextElement element : makeCommentTokens(comment, indentationText(existingIndent))) {
+                nodeText.addElement(index++, element);
+            }
+            // Insert EOL
+            nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
+            // Restore the indentation for the node that follows
+            for (TextElement indentElement : existingIndent) {
+                if (indentElement instanceof TokenTextElement) {
+                    TokenTextElement tokenElement = (TokenTextElement) indentElement;
+                    nodeText.addElement(
+                            index++, new TokenTextElement(tokenElement.getTokenKind(), tokenElement.getText()));
+                }
+            }
+        }
+
+        /*
          * The tokens of a comment set on a node whose line starts with the given indentation.
          */
         private List<TokenTextElement> makeCommentTokens(Comment newComment, String indentation) {
@@ -447,7 +455,11 @@ public class LexicalPreservingPrinter {
                 throw new UnsupportedOperationException(
                         "Unknown type of comment: " + newComment.getClass().getSimpleName());
             }
-            return tokens;
+            // The tokens have the range of the comment, if any, because a comment is searched by its range
+            Range range = newComment.getRange().orElse(null);
+            return tokens.stream()
+                    .map(t -> new TokenTextElement(new JavaToken(range, t.getTokenKind(), t.getText(), null, null)))
+                    .collect(toList());
         }
 
         private Pair<Integer, Integer> getIndexAndCountOfCommentTokens(Comment oldValue, NodeText nodeText) {
@@ -672,6 +684,9 @@ public class LexicalPreservingPrinter {
             Difference difference =
                     new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
             difference.apply();
+            if (type == AstObserver.ListChangeType.ADDITION) {
+                addCommentOfAddedNode(nodeText, changedList, nodeAddedOrRemoved);
+            }
         }
 
         @Override
@@ -683,6 +698,26 @@ public class LexicalPreservingPrinter {
             Difference difference =
                     new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
             difference.apply();
+            addCommentOfAddedNode(nodeText, changedList, newValue);
+        }
+
+        /*
+         * Writes the comment of a node added to a list in front of that node, in the text of the container, where the
+         * setup writes it too. The text of a parsed node does not hold its comment.
+         */
+        private void addCommentOfAddedNode(NodeText containerText, NodeList<?> changedList, Node node) {
+            Comment comment = node.getComment().orElse(null);
+            int nodeIndex = containerText.tryToFindChild(node);
+            // A node without text needs nothing: its comment is written when its text is created
+            if (comment == null
+                    || !isAvailableOn(node)
+                    || nodeIndex == NodeText.NOT_FOUND
+                    || getOrCreateNodeText(node).tryToFindChild(comment) != NodeText.NOT_FOUND) {
+                return;
+            }
+            LineSeparator lineSeparator =
+                    changedList.getParentNodeForChildren().getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+            insertComment(containerText, nodeIndex, comment, lineSeparator);
         }
     }
 
@@ -912,6 +947,10 @@ public class LexicalPreservingPrinter {
             interpret(node, ConcreteSyntaxModel.forClass(node.getClass()), nodeText);
             return;
         }
+        if (node instanceof MarkdownComment) {
+            nodeText.addToken(SINGLE_LINE_COMMENT, ((MarkdownComment) node).getContent());
+            return;
+        }
         if (node instanceof TraditionalJavadocComment) {
             Comment comment = (TraditionalJavadocComment) node;
             nodeText.addToken(
@@ -951,13 +990,10 @@ public class LexicalPreservingPrinter {
         boolean pendingIndentation = false;
         // Add a comment and line separator if necessary
         node.getComment().ifPresent(comment -> {
-            // new comment has no range so in this case we want to force the comment before the node
-            if (!comment.hasRange()) {
-                LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-                calculatedSyntaxModel.elements.add(
-                        0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
-                calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
-            }
+            LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+            calculatedSyntaxModel.elements.add(
+                    0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
+            calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
         });
         List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
         for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {

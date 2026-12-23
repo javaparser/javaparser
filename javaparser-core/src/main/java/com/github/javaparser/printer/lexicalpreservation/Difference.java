@@ -660,6 +660,7 @@ public class Difference {
         } else if (removed.isChild() && originalElement.isComment()) {
             // removing the comment first
             nodeText.removeElement(originalIndex);
+            removeEndOfCommentLine();
             if (isRemovingIndentationActivable(removedGroup)) {
                 originalIndex = considerRemovingIndentation(nodeText, originalIndex);
             }
@@ -682,6 +683,9 @@ public class Difference {
                 && originalElement.isSpaceOrTab()) {
             // remove the current space
             nodeText.removeElement(originalIndex);
+        } else if (removed.getElement() instanceof CsmIndent && isCommentOfNextRemovedNode(originalElement)) {
+            // The comment is removed with its node
+            diffIndex++;
         } else if (originalElementIsToken && originalElement.isWhiteSpaceOrComment()) {
             originalIndex++;
             // skip the newline token which may be generated unnecessarily by the concrete syntax pattern
@@ -721,6 +725,18 @@ public class Difference {
             throw new UnsupportedOperationException("removed " + removed.getElement() + " vs " + originalElement);
         }
         cleanTheLineOfLeftOverSpace(removedGroup, removed);
+    }
+
+    /*
+     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. It is
+     * kept when another element replaces the commented one.
+     */
+    private void removeEndOfCommentLine() {
+        if (!isReplaced(diffIndex)
+                && originalIndex < originalElements.size()
+                && originalElements.get(originalIndex).isNewline()) {
+            nodeText.removeElement(originalIndex);
+        }
     }
 
     /**
@@ -841,7 +857,10 @@ public class Difference {
      */
     private void applyKeptDiffElement(
             Kept kept, TextElement originalElement, boolean originalElementIsChild, boolean originalElementIsToken) {
-        if (originalElement.isComment()) {
+        if (kept.isNewLine() && originalElement.isComment() && startsLine(originalIndex)) {
+            // The end of line of the model is not in the source code: it must not be searched after the comment
+            diffIndex++;
+        } else if (originalElement.isComment()) {
             originalIndex++;
         } else if (kept.isChild() && ((CsmChild) kept.getElement()).getChild() instanceof Comment) {
             diffIndex++;
@@ -928,6 +947,46 @@ public class Difference {
         } else {
             throw new UnsupportedOperationException("kept " + kept.getElement() + " vs " + originalElement);
         }
+    }
+
+    /*
+     * Returns true if the given element is the comment, or a line of the comment, of the next node to remove.
+     */
+    private boolean isCommentOfNextRemovedNode(TextElement element) {
+        return element.isComment()
+                && diffElements.subList(diffIndex, diffElements.size()).stream()
+                        .filter(diffElement -> diffElement.isRemoved() && diffElement.isChild())
+                        .findFirst()
+                        .flatMap(diffElement ->
+                                ((Removed) diffElement).getChild().getComment())
+                        .filter(comment -> element.getRange()
+                                .map(range -> comment.getRange()
+                                        .filter(commentRange -> commentRange.contains(range))
+                                        .isPresent())
+                                .orElse(!comment.hasRange()))
+                        .isPresent();
+    }
+
+    /*
+     * Returns true if the first element after the given index that is neither a white space nor a comment is a node.
+     */
+    private boolean isFollowedByNode(int index) {
+        int next = index + 1;
+        while (next < originalElements.size() && originalElements.get(next).isWhiteSpaceOrComment()) {
+            next++;
+        }
+        return next < originalElements.size() && originalElements.get(next).isChild();
+    }
+
+    /*
+     * Returns true if there are only spaces or tabs between the start of the line and the element at the given index.
+     */
+    private boolean startsLine(int index) {
+        int previous = index - 1;
+        while (previous >= 0 && originalElements.get(previous).isSpaceOrTab()) {
+            previous--;
+        }
+        return previous < 0 || originalElements.get(previous).isNewline();
     }
 
     /*
@@ -1242,7 +1301,9 @@ public class Difference {
             boolean isFirstElement = originalIndex == 0;
             boolean previousIsWhiteSpace = originalIndex > 0
                     && nodeText.getTextElement(originalIndex - 1).isWhiteSpace();
+            // A comment that starts its line belongs to the next node, if any
             boolean commentIsBeforeAddedElement = currentIsAComment
+                    && !(startsLine(originalIndex) && isFollowedByNode(originalIndex))
                     && addedTextElement.getRange().isPresent()
                     && nodeText.getTextElement(originalIndex)
                             .getRange()
