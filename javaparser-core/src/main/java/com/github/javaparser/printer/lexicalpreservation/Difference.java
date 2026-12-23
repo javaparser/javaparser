@@ -374,6 +374,19 @@ public class Difference {
                 }
             }
         } while (diffIndex < diffElements.size() || originalIndex < originalElements.size());
+        writeCommentsOfAddedNodes();
+    }
+
+    /*
+     * Writes the comments of the added nodes in the text: the concrete syntax model does not contain them.
+     */
+    private void writeCommentsOfAddedNodes() {
+        for (DifferenceElement diffElement : diffElements) {
+            if (diffElement.isAdded() && diffElement.isChild()) {
+                Node child = ((CsmChild) diffElement.getElement()).getChild();
+                LexicalPreservingPrinter.writeCommentOfChild(child, node, nodeText);
+            }
+        }
     }
 
     /**
