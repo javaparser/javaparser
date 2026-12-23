@@ -110,11 +110,18 @@ public abstract class PropagatingAstObserver implements AstObserver {
         }
     }
 
+    /*
+     * Observes an added element with all its descendants. The nodes of a list are observed too, like the nodes added to
+     * it one by one.
+     */
     private void considerAdding(Object element) {
         if (element instanceof Node) {
             ((Node) element).registerForSubtree(this);
         } else if (element instanceof Observable) {
             ((Observable) element).register(this);
+        }
+        if (element instanceof NodeList) {
+            ((NodeList<?>) element).forEach(this::considerAdding);
         }
     }
 }
