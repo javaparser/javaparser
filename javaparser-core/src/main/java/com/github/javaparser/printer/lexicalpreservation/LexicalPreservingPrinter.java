@@ -29,6 +29,7 @@ import static java.util.stream.Collectors.toList;
 
 import com.github.javaparser.JavaToken;
 import com.github.javaparser.Range;
+import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
@@ -82,7 +83,7 @@ public class LexicalPreservingPrinter {
      * The observer is responsible for detecting modifications to specific types
      * of nodes and updating the lexical preservation data accordingly.
      */
-    private static AstObserver observer;
+    private static Observer observer;
 
     /**
      * The nodetext for a node is stored in the node's data field. This is the key to set and retrieve it.
@@ -110,9 +111,7 @@ public class LexicalPreservingPrinter {
      */
     public static <N extends Node> N setup(N node) {
         assertNotNull(node);
-        if (observer == null) {
-            observer = createObserver();
-        }
+        AstObserver observer = getOrCreateObserver();
         node.getTokenRange().ifPresent(r -> {
             storeInitialText(node);
             // Setup observer
@@ -133,8 +132,14 @@ public class LexicalPreservingPrinter {
     //
     // Constructor and setup
     //
-    private static AstObserver createObserver() {
-        return new LexicalPreservingPrinter.Observer();
+    /*
+     * Returns the observer shared by all the trees, created the first time it is needed.
+     */
+    private static Observer getOrCreateObserver() {
+        if (observer == null) {
+            observer = new Observer();
+        }
+        return observer;
     }
 
     private static class Observer extends PropagatingAstObserver {
@@ -201,6 +206,8 @@ public class LexicalPreservingPrinter {
                             nodeText,
                             index,
                             (Comment) newValue,
+                            IndentationCalculator.computeFromPrecedingElements(
+                                    nodeText.getElements().subList(0, index)),
                             observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
                 } else if (newValue == null) {
                     // this case corresponds to a deletion of a comment
@@ -405,13 +412,15 @@ public class LexicalPreservingPrinter {
         }
 
         /*
-         * Inserts a comment at the given index, followed by an end of line and by the indentation
-         * of the current line.
+         * Inserts a comment at the given index, followed by an end of line and by the given indentation, which is the
+         * one of the current line.
          */
-        private void insertComment(NodeText nodeText, int index, Comment comment, LineSeparator lineSeparator) {
-            // Extract the existing indentation of the line where we'll insert the comment
-            List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
-                    nodeText.getElements().subList(0, index));
+        private void insertComment(
+                NodeText nodeText,
+                int index,
+                Comment comment,
+                List<TextElement> existingIndent,
+                LineSeparator lineSeparator) {
             // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
             for (TokenTextElement element : makeCommentTokens(comment, indentationText(existingIndent))) {
                 nodeText.addElement(index++, element);
@@ -684,9 +693,6 @@ public class LexicalPreservingPrinter {
             Difference difference =
                     new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
             difference.apply();
-            if (type == AstObserver.ListChangeType.ADDITION) {
-                addCommentOfAddedNode(nodeText, changedList, nodeAddedOrRemoved);
-            }
         }
 
         @Override
@@ -698,27 +704,26 @@ public class LexicalPreservingPrinter {
             Difference difference =
                     new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
             difference.apply();
-            addCommentOfAddedNode(nodeText, changedList, newValue);
         }
+    }
 
-        /*
-         * Writes the comment of a node added to a list in front of that node, in the text of the container, where the
-         * setup writes it too. The text of a parsed node does not hold its comment.
-         */
-        private void addCommentOfAddedNode(NodeText containerText, NodeList<?> changedList, Node node) {
-            Comment comment = node.getComment().orElse(null);
-            int nodeIndex = containerText.tryToFindChild(node);
-            // A node without text needs nothing: its comment is written when its text is created
-            if (comment == null
-                    || !isAvailableOn(node)
-                    || nodeIndex == NodeText.NOT_FOUND
-                    || getOrCreateNodeText(node).tryToFindChild(comment) != NodeText.NOT_FOUND) {
-                return;
-            }
-            LineSeparator lineSeparator =
-                    changedList.getParentNodeForChildren().getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-            insertComment(containerText, nodeIndex, comment, lineSeparator);
+    /*
+     * Writes the comment of a node, if any, in front of that node in the text of its container, where the setup writes
+     * it too. Only the text of a compilation unit contains its own comment, because it has no container.
+     */
+    static void writeCommentOfChild(Node child, Node container, NodeText containerText) {
+        Comment comment = child.getComment().orElse(null);
+        int index = containerText.tryToFindChild(child);
+        if (comment == null || index == NodeText.NOT_FOUND) {
+            return;
         }
+        List<TextElement> precedingElements = containerText.getElements().subList(0, index);
+        // The line of the node may start before the text of the container
+        List<TextElement> indentation = precedingElements.stream().anyMatch(TextElement::isNewline)
+                ? IndentationCalculator.computeFromPrecedingElements(precedingElements)
+                : findIndentation(container);
+        LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+        getOrCreateObserver().insertComment(containerText, index, comment, indentation, lineSeparator);
     }
 
     /**
@@ -988,13 +993,15 @@ public class LexicalPreservingPrinter {
         List<TextElement> initialIndentation = findIndentation(node);
         IndentationContext indentationContext = new IndentationContext(initialIndentation);
         boolean pendingIndentation = false;
-        // Add a comment and line separator if necessary
-        node.getComment().ifPresent(comment -> {
-            LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-            calculatedSyntaxModel.elements.add(
-                    0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
-            calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
-        });
+        // A compilation unit has no container, so its comment is written in its own text
+        if (node instanceof CompilationUnit) {
+            node.getComment().ifPresent(comment -> {
+                LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+                calculatedSyntaxModel.elements.add(
+                        0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
+                calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
+            });
+        }
         List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
         for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {
             CsmElement element = elements.get(elementIndex);
@@ -1010,7 +1017,9 @@ public class LexicalPreservingPrinter {
             }
             pendingIndentation = false;
             if (element instanceof LexicalDifferenceCalculator.CsmChild) {
-                nodeText.addChild(((LexicalDifferenceCalculator.CsmChild) element).getChild());
+                Node child = ((CsmChild) element).getChild();
+                nodeText.addChild(child);
+                writeCommentOfChild(child, node, nodeText);
             } else if (element instanceof CsmToken) {
                 CsmToken csmToken = (CsmToken) element;
                 nodeText.addToken(csmToken.getTokenType(), csmToken.getContent());
