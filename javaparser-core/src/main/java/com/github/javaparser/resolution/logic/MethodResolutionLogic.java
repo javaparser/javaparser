@@ -165,6 +165,7 @@ public class MethodResolutionLogic {
                 countOfMethodParametersDeclared, countOfNeedleArgumentsPassed, methodIsDeclaredWithVariadicParameter)) {
             return false;
         }
+        List<ResolvedType> ungroupedArgumentTypes = needleArgumentTypes;
         if (methodIsDeclaredWithVariadicParameter) {
             // If the method declaration we're considering has a variadic parameter,
             // attempt to convert the given list of arguments to fit this pattern
@@ -194,7 +195,11 @@ public class MethodResolutionLogic {
                                 variadicComponentType, currentArgumentType, typeSolver);
                     }
                     if (!argumentIsAssignableToVariadicComponentType) {
-                        return false;
+                        if (!isApplicableWithInferredVariadicType(parameterTypes, needleArgumentTypes)) {
+                            return false;
+                        }
+                        // All the variadic arguments have been checked
+                        break;
                     }
                 }
             }
@@ -298,12 +303,177 @@ public class MethodResolutionLogic {
                                         typeSolver)) {
                             continue;
                         }
+                        if (isApplicableWithInferredVariadicType(parameterTypes, ungroupedArgumentTypes)) {
+                            continue;
+                        }
                     }
                     return false;
                 }
             }
         }
         return !withWildcardTolerance || needForWildCardTolerance;
+    }
+
+    /**
+     * Whether type arguments inferred from one of the variadic arguments make the method accept all its arguments,
+     * e.g. {@code T = String} for {@code <T> void m(List<T>... lists)} called with two {@code List<String>}.
+     * Replacing {@code T} by its bound is not enough there, since {@code List<Object>} does not accept a
+     * {@code List<String>}.
+     * <p>
+     * Only the type variables of the method are inferred: those of its declaring type are given by the receiver.
+     *
+     * @param argumentTypes the types of the arguments, the variadic ones not being grouped into an array
+     */
+    private static boolean isApplicableWithInferredVariadicType(
+            List<ResolvedType> parameterTypes, List<ResolvedType> argumentTypes) {
+        int variadicIndex = getLastParameterIndex(parameterTypes.size());
+        ResolvedType componentType =
+                parameterTypes.get(variadicIndex).asArrayType().getComponentType();
+        List<ResolvedTypeParameterDeclaration> typeParameters = typeVariablesOf(componentType);
+        if (!componentType.isReferenceType()
+                || argumentTypes.size() <= variadicIndex
+                || typeParameters.isEmpty()
+                || !typeParameters.stream().allMatch(ResolvedTypeParameterDeclaration::declaredOnMethod)) {
+            return false;
+        }
+        List<ResolvedType> variadicArgumentTypes = argumentTypes.subList(variadicIndex, argumentTypes.size());
+        if (variadicArgumentTypes.size() == 1 && variadicArgumentTypes.get(0).isArray()) {
+            // The array itself is passed as the variadic parameter
+            variadicArgumentTypes = Collections.singletonList(
+                    variadicArgumentTypes.get(0).asArrayType().getComponentType());
+        }
+        Set<Map<ResolvedTypeParameterDeclaration, ResolvedType>> candidates = new LinkedHashSet<>();
+        for (ResolvedType variadicArgumentType : variadicArgumentTypes) {
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments =
+                    inferTypeArguments(variadicArgumentType, componentType, typeParameters);
+            // Nothing is inferred from null or from a raw type, the other arguments decide
+            if (typeArguments.keySet().containsAll(typeParameters)) {
+                candidates.add(typeArguments);
+            }
+        }
+        // Distinct type variables of the caller are unrelated types, but isAssignableBy only compares their bounds
+        if (candidates.size() > 1
+                && candidates.stream()
+                        .flatMap(typeArguments -> typeArguments.values().stream())
+                        .anyMatch(type -> !typeVariablesOf(type).isEmpty())) {
+            return false;
+        }
+        for (Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments : candidates) {
+            // Each wildcard is captured as a distinct type (JLS 5.1.10), which no other argument can match
+            if (argumentTypes.size() > 1 && typeArguments.values().stream().anyMatch(ResolvedType::isWildcard)) {
+                continue;
+            }
+            ResolvedType inferredType = replaceTypeVariables(componentType, typeArguments);
+            if (areWithinBounds(typeArguments)
+                    && variadicArgumentTypes.stream().allMatch(inferredType::isAssignableBy)
+                    && areFixedArgumentsAssignable(parameterTypes, argumentTypes, componentType, typeArguments)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<ResolvedTypeParameterDeclaration, ResolvedType> inferTypeArguments(
+            ResolvedType argumentType,
+            ResolvedType parameterType,
+            List<ResolvedTypeParameterDeclaration> typeParameters) {
+        Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments = new HashMap<>();
+        inferTypes(argumentType, parameterType, typeArguments);
+        // inferTypes skips the type variables of the caller that have the same name as those of the method
+        List<ResolvedTypeParameterDeclaration> callerTypeVariables = typeVariablesOf(argumentType);
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            callerTypeVariables.stream()
+                    .filter(typeVariable -> typeVariable.getName().equals(typeParameter.getName()))
+                    .findFirst()
+                    .ifPresent(typeVariable ->
+                            typeArguments.putIfAbsent(typeParameter, new ResolvedTypeVariable(typeVariable)));
+        }
+        return typeArguments;
+    }
+
+    private static List<ResolvedTypeParameterDeclaration> typeVariablesOf(ResolvedType type) {
+        if (type.isTypeVariable()) {
+            return Collections.singletonList(type.asTypeParameter());
+        }
+        if (type.isArray()) {
+            return typeVariablesOf(type.asArrayType().getComponentType());
+        }
+        if (type.isWildcard() && type.asWildcard().isBounded()) {
+            return typeVariablesOf(type.asWildcard().getBoundedType());
+        }
+        if (type.isReferenceType()) {
+            return type.asReferenceType().typeParametersValues().stream()
+                    .flatMap(typeArgument -> typeVariablesOf(typeArgument).stream())
+                    .collect(Collectors.toList());
+        }
+        return Collections.emptyList();
+    }
+
+    private static boolean areWithinBounds(Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments) {
+        return typeArguments.entrySet().stream().allMatch(typeArgument -> typeArgument.getKey().getBounds().stream()
+                .filter(ResolvedTypeParameterDeclaration.Bound::isExtends)
+                .allMatch(bound -> isSurelyAssignableBy(
+                        replaceTypeVariables(bound.getType(), typeArguments), typeArgument.getValue())));
+    }
+
+    /**
+     * Only checks the parameters that mention an inferred type variable, the others do not depend on the inference.
+     */
+    private static boolean areFixedArgumentsAssignable(
+            List<ResolvedType> parameterTypes,
+            List<ResolvedType> argumentTypes,
+            ResolvedType componentType,
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments) {
+        for (int i = 0; i < parameterTypes.size() - 1; i++) {
+            ResolvedType parameterType = parameterTypes.get(i);
+            if (Collections.disjoint(typeVariablesOf(parameterType), typeVariablesOf(componentType))) {
+                continue;
+            }
+            ResolvedType inferredType = replaceTypeVariables(parameterType, typeArguments);
+            ResolvedType argumentType = argumentTypes.get(i);
+            // A type variable of the caller fits nearly every wildcard in isAssignableBy, so it has to be the same.
+            // A lambda has the type of the parameter itself, type variables included.
+            boolean mentionsUnrelatedTypeVariable = !typeVariablesOf(argumentType)
+                            .isEmpty()
+                    && !argumentType.equals(inferredType)
+                    && !(argumentType.equals(parameterType) && haveSameTypeVariables(argumentType, parameterType));
+            if (mentionsUnrelatedTypeVariable || !isSurelyAssignableBy(inferredType, argumentType)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether the type variables of two equal types are also declared in the same place, since equals only compares
+     * their names. The nodes are compared because a qualified name contains the parameter types of the method, which
+     * may not be solvable. Compiled type variables have no node: those of the caller, being source code, do.
+     */
+    private static boolean haveSameTypeVariables(ResolvedType type, ResolvedType other) {
+        List<ResolvedTypeParameterDeclaration> typeVariables = typeVariablesOf(type);
+        List<ResolvedTypeParameterDeclaration> otherTypeVariables = typeVariablesOf(other);
+        for (int i = 0; i < typeVariables.size(); i++) {
+            if (typeVariables.get(i).toAst().orElse(null)
+                    != otherTypeVariables.get(i).toAst().orElse(null)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A type variable accepts nearly every type in isAssignableBy, so a type that mentions one has to be the same.
+     */
+    private static boolean isSurelyAssignableBy(ResolvedType type, ResolvedType other) {
+        return type.equals(other) || other.isNull() || (typeVariablesOf(type).isEmpty() && type.isAssignableBy(other));
+    }
+
+    private static ResolvedType replaceTypeVariables(
+            ResolvedType type, Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments) {
+        for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> typeArgument : typeArguments.entrySet()) {
+            type = type.replaceTypeVariables(typeArgument.getKey(), typeArgument.getValue());
+        }
+        return type;
     }
 
     private static boolean isArrayOfObject(ResolvedType type) {
@@ -1174,11 +1344,10 @@ public class MethodResolutionLogic {
         Set<T> removeCandidates = new HashSet<>();
         for (Integer nullParamIndex : nullParamIndexes) {
             for (T candidate : applicableMethods) {
-                if (toDeclaration
-                        .apply(candidate)
-                        .getParam(nullParamIndex)
-                        .getType()
-                        .isArray()) {
+                ResolvedMethodDeclaration declaration = toDeclaration.apply(candidate);
+                // A variadic parameter also takes the arguments that follow it
+                int paramIndex = Math.min(nullParamIndex, getLastParameterIndex(declaration.getNumberOfParams()));
+                if (declaration.getParam(paramIndex).getType().isArray()) {
                     removeCandidates.add(candidate);
                 }
             }
