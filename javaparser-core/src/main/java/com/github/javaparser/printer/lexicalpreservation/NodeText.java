@@ -21,9 +21,11 @@
 package com.github.javaparser.printer.lexicalpreservation;
 
 import com.github.javaparser.ast.Node;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * This contains the lexical information for a single node.
@@ -301,6 +303,23 @@ class NodeText {
      */
     List<TextElement> getElements() {
         return elements.toMutableList();
+    }
+
+    /**
+     * Returns the text of the clone of the node: the same elements, except the children, which are the cloned ones.
+     *
+     * @param clones gives the clone of a child
+     * @return the text of the clone
+     */
+    NodeText copyForClone(UnaryOperator<Node> clones) {
+        List<TextElement> copy = new ArrayList<>(elements.size());
+        for (TextElement element : elements.toList()) {
+            copy.add(
+                    element instanceof ChildTextElement
+                            ? new ChildTextElement(clones.apply(((ChildTextElement) element).getChild()))
+                            : element);
+        }
+        return new NodeText(copy);
     }
 
     @Override

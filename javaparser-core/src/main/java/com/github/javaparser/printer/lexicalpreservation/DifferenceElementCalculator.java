@@ -46,18 +46,9 @@ class DifferenceElementCalculator {
         public boolean equals(Object other) {
             if (other == null || !(other instanceof ChildPositionInfo)) return false;
             ChildPositionInfo cpi = (ChildPositionInfo) other;
-            // verify that the node content and the position are equal
-            // because we can have nodes with the same content but in different lines
-            // in this case we consider that nodes are not equals
-            // If the nodes have no declared position they are considered equal.
-            return this.node.equals(cpi.node)
-                    && (this.node.hasRange() == false && cpi.node.hasRange() == false
-                            || (this.node.hasRange()
-                                    && cpi.node.hasRange()
-                                    && this.node
-                                            .getRange()
-                                            .get()
-                                            .contains(cpi.node.getRange().get())));
+            // The nodes are compared by identity, because several nodes can have the same content,
+            // and the clone of a node has the same position too
+            return this.node == cpi.node;
         }
 
         @Override
@@ -71,7 +62,7 @@ class DifferenceElementCalculator {
             if (b instanceof CsmChild) {
                 CsmChild childA = (CsmChild) a;
                 CsmChild childB = (CsmChild) b;
-                return childA.getChild().equals(childB.getChild());
+                return childA.getChild() == childB.getChild();
             }
             if (b instanceof CsmToken) {
                 return false;

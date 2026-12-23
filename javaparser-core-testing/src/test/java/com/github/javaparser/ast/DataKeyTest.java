@@ -23,11 +23,14 @@ package com.github.javaparser.ast;
 
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.javaparser.ast.expr.SimpleName;
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
 class DataKeyTest {
@@ -77,5 +80,23 @@ class DataKeyTest {
         Node clone = node.clone();
         assertEquals("ABC!", clone.getData(ABC));
         assertEquals("DEF!", clone.getData(DEF));
+    }
+
+    @Test
+    void cloningCopiesDataThatRefersToTheClonedNodes() {
+        DataKey<Node> node = new DataKey<Node>() {
+
+            @Override
+            public Node copyForClone(Node value, UnaryOperator<Node> clones) {
+                return clones.apply(value);
+            }
+        };
+        ClassOrInterfaceType type = new ClassOrInterfaceType(null, "A");
+        type.setData(node, type.getName());
+
+        ClassOrInterfaceType clone = type.clone();
+
+        assertSame(clone.getName(), clone.getData(node));
+        assertSame(type.getName(), type.getData(node));
     }
 }

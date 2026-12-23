@@ -53,6 +53,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * The LexicalPreservingPrinter is responsible for maintaining the original formatting
@@ -88,7 +89,16 @@ public class LexicalPreservingPrinter {
     /**
      * The nodetext for a node is stored in the node's data field. This is the key to set and retrieve it.
      */
-    public static final DataKey<NodeText> NODE_TEXT_DATA = new DataKey<NodeText>() {};
+    public static final DataKey<NodeText> NODE_TEXT_DATA = new DataKey<NodeText>() {
+
+        /**
+         * Returns a copy of the text, because the text of a node changes with that node only.
+         */
+        @Override
+        public NodeText copyForClone(NodeText value, UnaryOperator<Node> clones) {
+            return value.copyForClone(clones);
+        }
+    };
 
     private static final LexicalDifferenceCalculator LEXICAL_DIFFERENCE_CALCULATOR = new LexicalDifferenceCalculator();
 
@@ -242,7 +252,7 @@ public class LexicalPreservingPrinter {
                     }
                     Comment newComment = (Comment) newValue;
                     TokenTextElement firstMatchingElement = matchingTokens.get(0);
-                    int index = nodeText.findElement(firstMatchingElement.and(firstMatchingElement.matchByRange()));
+                    int index = nodeText.findElement(element -> element == firstMatchingElement);
                     List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
                             nodeText.getElements().subList(0, index));
                     // When replacing a MarkdownComment, all matching tokens must be removed before adding new ones
@@ -475,9 +485,7 @@ public class LexicalPreservingPrinter {
             List<TokenTextElement> matchingTokens = findTokenTextElementForComment(oldValue, nodeText);
             if (!matchingTokens.isEmpty()) {
                 TextElement matchingElement = matchingTokens.get(0);
-                return new Pair<>(
-                        nodeText.findElement(matchingElement.and(matchingElement.matchByRange())),
-                        matchingTokens.size());
+                return new Pair<>(nodeText.findElement(element -> element == matchingElement), matchingTokens.size());
             }
             // If no matching TokenTextElements were found, we try searching through ChildTextElements as well
             List<ChildTextElement> matchingChilds = findChildTextElementForComment(oldValue, nodeText);
@@ -550,17 +558,65 @@ public class LexicalPreservingPrinter {
             return content.replaceAll("(\\r\\n|\\r|\\n)[ \\t]+", "$1");
         }
 
+        /*
+         * Finds the tokens of a comment in the text of the container of its node. They are searched next to the node
+         * first, because the comments of several nodes of the container may have the same content and the same range.
+         */
         private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, NodeText nodeText) {
+            List<TextElement> elements = nodeText.getElements();
+            int nodeIndex =
+                    oldValue.getCommentedNode().map(nodeText::tryToFindChild).orElse(NodeText.NOT_FOUND);
+            if (nodeIndex != NodeText.NOT_FOUND) {
+                List<TokenTextElement> matchingTokens =
+                        findTokenTextElementForComment(oldValue, elementsInFrontOf(nodeIndex, elements));
+                if (matchingTokens.isEmpty()) {
+                    matchingTokens = findTokenTextElementForComment(oldValue, endOfLineFrom(nodeIndex, elements));
+                }
+                if (!matchingTokens.isEmpty()) {
+                    return matchingTokens;
+                }
+            }
+            return findTokenTextElementForComment(oldValue, elements);
+        }
+
+        /*
+         * Returns the elements between the node at the given index and the previous node, comments excluded.
+         */
+        private List<TextElement> elementsInFrontOf(int nodeIndex, List<TextElement> elements) {
+            int start = nodeIndex;
+            while (start > 0
+                    && (!elements.get(start - 1).isChild()
+                            || elements.get(start - 1).isComment())) {
+                start--;
+            }
+            return elements.subList(start, nodeIndex);
+        }
+
+        /*
+         * Returns the elements from the given index to the end of the line.
+         */
+        private List<TextElement> endOfLineFrom(int index, List<TextElement> elements) {
+            int end = index;
+            while (end < elements.size() && !elements.get(end).isNewline()) {
+                end++;
+            }
+            return elements.subList(index, end);
+        }
+
+        /*
+         * Finds the tokens of a comment in the given elements.
+         */
+        private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, List<TextElement> elements) {
             List<TokenTextElement> matchingTokens;
             if (oldValue instanceof TraditionalJavadocComment) {
-                matchingTokens = nodeText.getElements().stream()
+                matchingTokens = elements.stream()
                         .filter(e -> e.isToken(JAVADOC_COMMENT))
                         .map(e -> (TokenTextElement) e)
                         .filter(t -> stripIndentationOfFollowingLines(t.getText())
                                 .equals(stripIndentationOfFollowingLines(oldValue.asString())))
                         .collect(toList());
             } else if (oldValue instanceof BlockComment) {
-                matchingTokens = nodeText.getElements().stream()
+                matchingTokens = elements.stream()
                         .filter(e -> e.isToken(MULTI_LINE_COMMENT))
                         .map(e -> (TokenTextElement) e)
                         .filter(t -> t.getText().equals(oldValue.asString()))
@@ -573,8 +629,7 @@ public class LexicalPreservingPrinter {
                 ArrayList<TextElement> maybeMatchingTokens = new ArrayList<>();
                 boolean inMatch = false;
                 String oldContent = oldValue.asMarkdownComment().getContent();
-                List<TextElement> textElements = nodeText.getElements();
-                for (TextElement textElement : textElements) {
+                for (TextElement textElement : elements) {
                     if (inMatch) {
                         // If a matching start has been found, then add all following tokens to maybeMatchingTokens
                         // until either a matching end is found, at which point the token range is added to
@@ -617,7 +672,7 @@ public class LexicalPreservingPrinter {
                     }
                 }
             } else {
-                matchingTokens = nodeText.getElements().stream()
+                matchingTokens = elements.stream()
                         .filter(e -> e.isToken(SINGLE_LINE_COMMENT))
                         .map(e -> (TokenTextElement) e)
                         .filter(t -> t.getText().trim().equals((oldValue.asString()).trim()))
