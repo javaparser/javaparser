@@ -28,6 +28,8 @@ import com.github.javaparser.JavaParserAdapter;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -72,5 +74,19 @@ class PropagatingAstObserverTest {
                 .get(0)
                 .setName("Bar");
         assertEquals(Arrays.asList("VariableDeclarator.name changed from foo to Bar"), changes);
+    }
+
+    @Test
+    void nodesOfListSetAsAWholeAreObserved() {
+        CompilationUnit cu = parser.parse("class A {  }");
+        AstObserver observer = new PropagatingAstObserver() {};
+        cu.registerForSubtree(observer);
+        BodyDeclaration<?> member = parser.parseBodyDeclaration("int a;");
+
+        cu.getType(0).setMembers(new NodeList<>(member));
+
+        assertTrue(member.isRegistered(observer));
+        assertTrue(member.asFieldDeclaration().getVariable(0).isRegistered(observer));
+        assertTrue(member.asFieldDeclaration().getVariables().isRegistered(observer));
     }
 }
