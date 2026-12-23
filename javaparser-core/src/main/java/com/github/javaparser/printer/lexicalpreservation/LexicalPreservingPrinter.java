@@ -53,6 +53,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * The LexicalPreservingPrinter is responsible for maintaining the original formatting
@@ -88,7 +89,16 @@ public class LexicalPreservingPrinter {
     /**
      * The nodetext for a node is stored in the node's data field. This is the key to set and retrieve it.
      */
-    public static final DataKey<NodeText> NODE_TEXT_DATA = new DataKey<NodeText>() {};
+    public static final DataKey<NodeText> NODE_TEXT_DATA = new DataKey<NodeText>() {
+
+        /**
+         * Returns a copy of the text, because the text of a node changes with that node only.
+         */
+        @Override
+        public NodeText copyForClone(NodeText value, UnaryOperator<Node> clones) {
+            return value.copyForClone(clones);
+        }
+    };
 
     private static final LexicalDifferenceCalculator LEXICAL_DIFFERENCE_CALCULATOR = new LexicalDifferenceCalculator();
 

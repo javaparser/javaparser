@@ -31,12 +31,17 @@ import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.modules.*;
 import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.type.*;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
  * A visitor that clones (copies) a node and all its children.
  */
 public class CloneVisitor implements GenericVisitor<Visitable, Object> {
+
+    // The clone of each cloned node
+    private final Map<Node, Node> clones = new IdentityHashMap<>();
 
     @Override
     @Generated("com.github.javaparser.generator.core.visitor.CloneVisitorGenerator")
@@ -1284,10 +1289,34 @@ public class CloneVisitor implements GenericVisitor<Visitable, Object> {
         return r;
     }
 
+    /*
+     * Copies the data of a node to its clone. The descendants of the node are already cloned.
+     */
     private void copyData(Node source, Node destination) {
-        for (DataKey dataKey : source.getDataKeys()) {
-            destination.setData(dataKey, source.getData(dataKey));
+        clones.put(source, destination);
+        // The orphan comments are cloned by other visitors
+        for (int i = 0; i < source.getOrphanComments().size(); i++) {
+            clones.put(
+                    source.getOrphanComments().get(i),
+                    destination.getOrphanComments().get(i));
         }
+        for (DataKey<?> dataKey : source.getDataKeys()) {
+            copyData(source, destination, dataKey);
+        }
+    }
+
+    /*
+     * Copies the data stored under the given key.
+     */
+    private <T> void copyData(Node source, Node destination, DataKey<T> dataKey) {
+        destination.setData(dataKey, dataKey.copyForClone(source.getData(dataKey), this::cloneOf));
+    }
+
+    /*
+     * Returns the clone of a node, or the node itself if it is not cloned.
+     */
+    private Node cloneOf(Node source) {
+        return clones.getOrDefault(source, source);
     }
 
     @Override

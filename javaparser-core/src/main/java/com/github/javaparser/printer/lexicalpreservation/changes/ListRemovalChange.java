@@ -20,7 +20,6 @@
  */
 package com.github.javaparser.printer.lexicalpreservation.changes;
 
-import com.github.javaparser.Range;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.observer.ObservableProperty;
@@ -65,27 +64,13 @@ public class ListRemovalChange implements Change {
             // which deletes the relationship between a node and its parent node.
             // This relationship is necessary to reinforce indentation, for example when
             // deleting a node, as indentation can be carried by the parent node.
+            // The element is found by identity, because its clone is equal to it and has the same range.
             currentNodeList.stream()
-                    .filter(n -> !isSameNode(currentNodeList.get(index), n))
+                    .filter(n -> n != currentNodeList.get(index))
                     .forEach(selectedNode -> newNodeList.add(selectedNode));
             return newNodeList;
         }
         return new NoChange().getValue(property, node);
-    }
-
-    private boolean isSameNode(Node n1, Node n2) {
-        return n1.equals(n2) && isSameRange(n1, n2);
-    }
-
-    private boolean isSameRange(Node n1, Node n2) {
-        return (!n1.hasRange() && !n2.hasRange())
-                || (n1.hasRange()
-                        && n2.hasRange()
-                        && isSameRange(n1.getRange().get(), n2.getRange().get()));
-    }
-
-    private boolean isSameRange(Range r1, Range r2) {
-        return r1.equals(r2);
     }
 
     @Override
