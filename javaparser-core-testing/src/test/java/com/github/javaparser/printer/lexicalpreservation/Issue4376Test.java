@@ -256,6 +256,33 @@ class Issue4376Test extends AbstractLexicalPreservingTest {
         assertPrinted(block("        int a;\n", "        int b;\n"));
     }
 
+    @Test
+    void onlyStatementWithLineCommentRemoved() {
+        considerCode(block("        // a\n        int a;\n"));
+
+        statements().remove(0);
+
+        assertPrinted(block());
+    }
+
+    @Test
+    void onlyStatementRemovedThenAddedAgainKeepsItsComment() {
+        considerCode(block("        // a\n        int a;\n"));
+
+        statements().add(statements().remove(0));
+
+        assertPrinted(block("        // a\n        int a;\n"));
+    }
+
+    @Test
+    void onlyStatementAddedAgainAfterTheCommentLeftInTheBlock() {
+        considerCode(block("        // orphan\n        // a\n        int a;\n"));
+
+        statements().add(statements().remove(0));
+
+        assertPrinted(block("        // orphan\n        // a\n        int a;\n"));
+    }
+
     // Returns the source of a class whose method has the given statements
     private static String block(String... statements) {
         return "class A {\n    void m() {\n" + String.join("", statements) + "    }\n}\n";
