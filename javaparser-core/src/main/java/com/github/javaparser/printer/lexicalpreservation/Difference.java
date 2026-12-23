@@ -660,6 +660,7 @@ public class Difference {
         } else if (removed.isChild() && originalElement.isComment()) {
             // removing the comment first
             nodeText.removeElement(originalIndex);
+            removeEndOfCommentLine();
             if (isRemovingIndentationActivable(removedGroup)) {
                 originalIndex = considerRemovingIndentation(nodeText, originalIndex);
             }
@@ -721,6 +722,18 @@ public class Difference {
             throw new UnsupportedOperationException("removed " + removed.getElement() + " vs " + originalElement);
         }
         cleanTheLineOfLeftOverSpace(removedGroup, removed);
+    }
+
+    /*
+     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. It is
+     * kept when another element replaces the commented one.
+     */
+    private void removeEndOfCommentLine() {
+        if (!isReplaced(diffIndex)
+                && originalIndex < originalElements.size()
+                && originalElements.get(originalIndex).isNewline()) {
+            nodeText.removeElement(originalIndex);
+        }
     }
 
     /**
