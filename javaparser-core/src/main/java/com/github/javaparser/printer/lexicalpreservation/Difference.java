@@ -854,7 +854,10 @@ public class Difference {
      */
     private void applyKeptDiffElement(
             Kept kept, TextElement originalElement, boolean originalElementIsChild, boolean originalElementIsToken) {
-        if (originalElement.isComment()) {
+        if (kept.isNewLine() && originalElement.isComment() && startsLine(originalIndex)) {
+            // The end of line of the model is not in the source code: it must not be searched after the comment
+            diffIndex++;
+        } else if (originalElement.isComment()) {
             originalIndex++;
         } else if (kept.isChild() && ((CsmChild) kept.getElement()).getChild() instanceof Comment) {
             diffIndex++;
@@ -941,6 +944,17 @@ public class Difference {
         } else {
             throw new UnsupportedOperationException("kept " + kept.getElement() + " vs " + originalElement);
         }
+    }
+
+    /*
+     * Returns true if there are only spaces or tabs between the start of the line and the element at the given index.
+     */
+    private boolean startsLine(int index) {
+        int previous = index - 1;
+        while (previous >= 0 && originalElements.get(previous).isSpaceOrTab()) {
+            previous--;
+        }
+        return previous < 0 || originalElements.get(previous).isNewline();
     }
 
     /*
