@@ -741,13 +741,18 @@ public class Difference {
     }
 
     /*
-     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. It is
-     * kept when another element replaces the commented one.
+     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. When
+     * another element replaces the commented one, the spaces in front of the commented one are removed too, because the
+     * spaces in front of the comment are kept for the new element.
      */
     private void removeEndOfCommentLine() {
-        if (!isReplaced(diffIndex)
-                && originalIndex < originalElements.size()
+        if (originalIndex < originalElements.size()
                 && originalElements.get(originalIndex).isNewline()) {
+            nodeText.removeElement(originalIndex);
+        }
+        while (isReplaced(diffIndex)
+                && originalIndex < originalElements.size()
+                && originalElements.get(originalIndex).isSpaceOrTab()) {
             nodeText.removeElement(originalIndex);
         }
     }
