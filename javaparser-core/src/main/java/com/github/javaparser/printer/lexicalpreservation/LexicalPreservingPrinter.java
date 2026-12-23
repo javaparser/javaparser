@@ -371,9 +371,15 @@ public class LexicalPreservingPrinter {
          * MarkdownComment is made up of a sequence of whitespace and line comment tokens. This sequence is therefore
          * manually reconstructed from the comment content.
          */
-        private List<TokenTextElement> convertMarkdownCommentContentToTokens(MarkdownComment comment) {
+        private List<TokenTextElement> convertMarkdownCommentContentToTokens(
+                MarkdownComment comment, String indentation) {
             ArrayList<TokenTextElement> tokens = new ArrayList<>();
-            String content = comment.getContent();
+            // The following lines of a parsed Markdown comment carry the indentation of the source, while a
+            // comment built in code has none. Give every following line the indentation of the commented node.
+            String content =
+                    comment.getContent()
+                            .replaceFirst("^[ \\t]+", "")
+                            .replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation);
             for (int i = 0; i < content.length(); i++) {
                 if (content.charAt(i) == '/') {
                     int commentStart = i;
@@ -442,7 +448,7 @@ public class LexicalPreservingPrinter {
                         MULTI_LINE_COMMENT, newComment.getHeader() + newComment.getContent() + newComment.getFooter());
                 tokens.add(t);
             } else if (newComment.isMarkdownComment()) {
-                tokens.addAll(convertMarkdownCommentContentToTokens(newComment.asMarkdownComment()));
+                tokens.addAll(convertMarkdownCommentContentToTokens(newComment.asMarkdownComment(), indentation));
             } else {
                 throw new UnsupportedOperationException(
                         "Unknown type of comment: " + newComment.getClass().getSimpleName());
@@ -551,7 +557,7 @@ public class LexicalPreservingPrinter {
                 matchingTokens = new ArrayList<>();
                 ArrayList<TextElement> maybeMatchingTokens = new ArrayList<>();
                 boolean inMatch = false;
-                String oldContent = oldValue.asMarkdownComment().getContent();
+                String oldContent = oldValue.asMarkdownComment().getContent().replaceFirst("^[ \\t]+", "");
                 List<TextElement> textElements = nodeText.getElements();
                 for (TextElement textElement : textElements) {
                     if (inMatch) {
@@ -567,7 +573,8 @@ public class LexicalPreservingPrinter {
                             for (TextElement elem : maybeMatchingTokens) {
                                 sb.append(((TokenTextElement) elem).getText());
                             }
-                            if (sb.toString().equals(oldContent)) {
+                            if (stripIndentationOfFollowingLines(sb.toString())
+                                    .equals(stripIndentationOfFollowingLines(oldContent))) {
                                 matchingTokens.addAll(maybeMatchingTokens.stream()
                                         .map(e -> (TokenTextElement) e)
                                         .collect(toList()));
