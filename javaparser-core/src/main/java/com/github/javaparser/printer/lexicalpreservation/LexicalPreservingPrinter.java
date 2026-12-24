@@ -225,7 +225,7 @@ public class LexicalPreservingPrinter {
                         if (((Comment) oldValue).isOrphan()) {
                             nodeText = getOrCreateNodeText(observedNode);
                         }
-                        nodeText = findTextHolding((Comment) oldValue, nodeText);
+                        nodeText = findTextOfComment((Comment) oldValue, nodeText);
                         Pair<Integer, Integer> indexAndCount =
                                 getIndexAndCountOfCommentTokens((Comment) oldValue, nodeText);
                         int index = indexAndCount.a;
@@ -243,7 +243,7 @@ public class LexicalPreservingPrinter {
                     }
                 } else {
                     // this is a replacement of a comment
-                    nodeText = findTextHolding((Comment) oldValue, nodeText);
+                    nodeText = findTextOfComment((Comment) oldValue, nodeText);
                     List<TokenTextElement> matchingTokens =
                             findTokenTextElementForComment((Comment) oldValue, nodeText);
                     if ((oldValue instanceof MarkdownComment && matchingTokens.isEmpty())
@@ -269,6 +269,43 @@ public class LexicalPreservingPrinter {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+        }
+
+        /*
+         * The text that contains the tokens of a comment, the given text being the one of the container of its node.
+         */
+        private NodeText findTextOfComment(Comment comment, NodeText nodeText) {
+            return findTextOfTrailingComment(comment).orElseGet(() -> findTextHolding(comment, nodeText));
+        }
+
+        /*
+         * The text that contains a comment written after its node on the same line. When the node ends its container,
+         * the rest of the line is not in the text of the container but in the text of an ancestor: for example, the
+         * comment of the last statement of a switch entry is in the text of the switch.
+         */
+        private Optional<NodeText> findTextOfTrailingComment(Comment comment) {
+            Node child = comment.getCommentedNode().orElse(null);
+            while (child != null) {
+                Node container = child.getParentNode().orElse(null);
+                if (container == null || !isAvailableOn(container)) {
+                    return Optional.empty();
+                }
+                NodeText containerText = getOrCreateNodeText(container);
+                int childIndex = containerText.tryToFindChild(child);
+                if (childIndex == NodeText.NOT_FOUND) {
+                    return Optional.empty();
+                }
+                List<TextElement> endOfLine = endOfLineFrom(childIndex, containerText.getElements());
+                if (!findTokenTextElementForComment(comment, endOfLine).isEmpty()) {
+                    return Optional.of(containerText);
+                }
+                // The end of line is in this text, so the line does not continue in the text of an ancestor
+                if (childIndex + endOfLine.size() < containerText.numberOfElements()) {
+                    return Optional.empty();
+                }
+                child = container;
+            }
+            return Optional.empty();
         }
 
         /*
@@ -560,7 +597,8 @@ public class LexicalPreservingPrinter {
 
         /*
          * Finds the tokens of a comment in the text of the container of its node. They are searched next to the node
-         * first, because the comments of several nodes of the container may have the same content and the same range.
+         * first, because the comments of several nodes of the container may have the same content and the same range. The
+         * text may also be the one of an ancestor: the comment is then searched after the child that contains the node.
          */
         private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, NodeText nodeText) {
             List<TextElement> elements = nodeText.getElements();
@@ -575,8 +613,34 @@ public class LexicalPreservingPrinter {
                 if (!matchingTokens.isEmpty()) {
                     return matchingTokens;
                 }
+            } else {
+                // The node ends a child of this text, and its comment is written after that child on the same line
+                int ancestorIndex = findAncestorOfCommentedNode(oldValue, nodeText);
+                if (ancestorIndex != NodeText.NOT_FOUND) {
+                    List<TokenTextElement> matchingTokens =
+                            findTokenTextElementForComment(oldValue, endOfLineFrom(ancestorIndex, elements));
+                    if (!matchingTokens.isEmpty()) {
+                        return matchingTokens;
+                    }
+                }
             }
             return findTokenTextElementForComment(oldValue, elements);
+        }
+
+        /*
+         * Returns the index, in the given text, of the closest ancestor of the commented node, or NOT_FOUND.
+         */
+        private int findAncestorOfCommentedNode(Comment comment, NodeText nodeText) {
+            Node ancestor =
+                    comment.getCommentedNode().flatMap(Node::getParentNode).orElse(null);
+            while (ancestor != null) {
+                int index = nodeText.tryToFindChild(ancestor);
+                if (index != NodeText.NOT_FOUND) {
+                    return index;
+                }
+                ancestor = ancestor.getParentNode().orElse(null);
+            }
+            return NodeText.NOT_FOUND;
         }
 
         /*
