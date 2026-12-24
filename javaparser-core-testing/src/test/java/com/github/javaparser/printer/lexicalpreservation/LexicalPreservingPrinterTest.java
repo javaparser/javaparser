@@ -178,7 +178,7 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
         Type p1 = md.getType();
         NodeText nodeText = LexicalPreservingPrinter.getOrCreateNodeText(p1);
         assertEquals(
-                Arrays.asList("Set", "<", "@", "Nullable", " ", "String", ">"),
+                Arrays.asList("Set", "<", "@Nullable String", ">"),
                 nodeText.getElements().stream().map(TextElement::expand).collect(Collectors.toList()));
     }
 
