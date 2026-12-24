@@ -368,6 +368,7 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
         printModifiers(n.getModifiers());
         printer.print("record ");
         n.getName().accept(this, arg);
+        printTypeParameters(n.getTypeParameters(), arg);
         printer.print("(");
         if (!isNullOrEmpty(n.getParameters())) {
             for (final Iterator<Parameter> i = n.getParameters().iterator(); i.hasNext(); ) {
@@ -379,7 +380,6 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
             }
         }
         printer.print(")");
-        printTypeParameters(n.getTypeParameters(), arg);
         if (!n.getImplementedTypes().isEmpty()) {
             printer.print(" implements ");
             for (final Iterator<ClassOrInterfaceType> i =

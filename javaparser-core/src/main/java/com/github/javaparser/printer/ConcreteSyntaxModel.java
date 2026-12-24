@@ -207,14 +207,14 @@ public class ConcreteSyntaxModel {
                         token(GeneratedJavaParserConstants.RECORD),
                         space(),
                         child(ObservableProperty.NAME),
-                        token(GeneratedJavaParserConstants.LPAREN),
-                        list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
-                        token(GeneratedJavaParserConstants.RPAREN),
                         list(
                                 TYPE_PARAMETERS,
                                 sequence(comma(), space()),
                                 string(GeneratedJavaParserConstants.LT),
                                 string(GeneratedJavaParserConstants.GT)),
+                        token(GeneratedJavaParserConstants.LPAREN),
+                        list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
+                        token(GeneratedJavaParserConstants.RPAREN),
                         list(
                                 ObservableProperty.IMPLEMENTED_TYPES,
                                 sequence(string(GeneratedJavaParserConstants.COMMA), space()),
