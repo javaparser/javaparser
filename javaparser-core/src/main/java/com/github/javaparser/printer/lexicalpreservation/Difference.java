@@ -529,9 +529,8 @@ public class Difference {
      *
      *     <li><b>Comments:</b> A comment represented as a child element
      *         can be preserved by the child-removal logic. A comment
-     *         represented as a token is removed by the
-     *         {@code removed.isChild() && originalElement.isComment()}
-     *         branch without checking which node it belongs to.</li>
+     *         represented as a token is removed only if it is the comment
+     *         of the removed child.</li>
      *
      *     <li><b>Matching tokens:</b> When a removed token matches the
      *         original token kind, the original token is removed and
@@ -621,6 +620,7 @@ public class Difference {
                     indentationTokens = LexicalPreservingPrinter.findIndentation(startingNodeForFindingIndentation);
                 }
                 nodeText.removeElement(originalIndex);
+                removeCommentAtTheEndOfTheLine(removed.getChild());
                 // When we don't try to remove a complete line
                 // and removing the element is not the first action of a replacement (removal followed by addition)
                 // (in the latter case we keep the indentation)
@@ -670,7 +670,7 @@ public class Difference {
                 }
                 diffIndex++;
             }
-        } else if (removed.isChild() && originalElement.isComment()) {
+        } else if (removed.isChild() && isCommentOf(removed.getChild(), originalElement)) {
             // removing the comment first
             nodeText.removeElement(originalIndex);
             removeEndOfCommentLine();
@@ -738,6 +738,26 @@ public class Difference {
             throw new UnsupportedOperationException("removed " + removed.getElement() + " vs " + originalElement);
         }
         cleanTheLineOfLeftOverSpace(removedGroup, removed);
+    }
+
+    /*
+     * Removes the comment of a node that has just been removed, and the spaces in front of it, when the comment is written
+     * further on the same line: for example after the comma in "B, // b". A comment without range is ignored, because it
+     * cannot be distinguished from the comment of another node.
+     */
+    private void removeCommentAtTheEndOfTheLine(Node removedNode) {
+        int index = originalIndex;
+        while (index < originalElements.size() && !originalElements.get(index).isNewline()) {
+            TextElement element = originalElements.get(index);
+            if (element.getRange().isPresent() && isCommentOf(removedNode, element)) {
+                nodeText.removeElement(index);
+                while (index > originalIndex && originalElements.get(index - 1).isSpaceOrTab()) {
+                    nodeText.removeElement(--index);
+                }
+                return;
+            }
+            index++;
+        }
     }
 
     /*
@@ -971,12 +991,19 @@ public class Difference {
      * Returns true if the given element is the comment, or a line of the comment, of the next node to remove.
      */
     private boolean isCommentOfNextRemovedNode(TextElement element) {
+        return diffElements.subList(diffIndex, diffElements.size()).stream()
+                .filter(diffElement -> diffElement.isRemoved() && diffElement.isChild())
+                .findFirst()
+                .filter(diffElement -> isCommentOf(((Removed) diffElement).getChild(), element))
+                .isPresent();
+    }
+
+    /*
+     * Returns true if the given element is the comment, or a line of the comment, of the given node.
+     */
+    private boolean isCommentOf(Node node, TextElement element) {
         return element.isComment()
-                && diffElements.subList(diffIndex, diffElements.size()).stream()
-                        .filter(diffElement -> diffElement.isRemoved() && diffElement.isChild())
-                        .findFirst()
-                        .flatMap(diffElement ->
-                                ((Removed) diffElement).getChild().getComment())
+                && node.getComment()
                         .filter(comment -> element.getRange()
                                 .map(range -> comment.getRange()
                                         .filter(commentRange -> commentRange.contains(range))
