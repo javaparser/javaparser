@@ -1778,7 +1778,7 @@ TypeParameter TypeParameter(NodeList<AnnotationExpr> annotations):
 }
 {
     // Annotations are passed as a parameter to this grammar entry.
-    name = SimpleName() { begin=token(); }
+    name = SimpleName() { begin=annotatedBegin(annotations, token()); }
     [ typeBound = TypeBound() ]
     { return new TypeParameter(range(begin, token()), name, typeBound, annotations); }
 }
@@ -2850,7 +2850,7 @@ ClassOrInterfaceType ClassOrInterfaceType(NodeList<AnnotationExpr> firstAnnotati
     NodeList<AnnotationExpr> annotations = new NodeList<AnnotationExpr>();
 }
 {
-    name = SimpleName() { begin=token(); }
+    name = SimpleName() { begin=annotatedBegin(firstAnnotations, token()); }
     [ LOOKAHEAD(2) typeArgs = TypeArguments() ]
     {
         ret = new ClassOrInterfaceType(range(begin, token()), null, name, typeArgs.list, firstAnnotations);
@@ -2939,7 +2939,7 @@ WildcardType Wildcard(NodeList<AnnotationExpr> firstAnnotations):
     NodeList<AnnotationExpr> annotations = new NodeList<AnnotationExpr>();
 }
 {
-    "?" { begin=token(); }
+    "?" { begin=annotatedBegin(firstAnnotations, token()); }
     [
         "extends"
         annotations = Annotations()
@@ -2972,27 +2972,27 @@ WildcardType Wildcard(NodeList<AnnotationExpr> firstAnnotations):
  */
 PrimitiveType PrimitiveType(NodeList<AnnotationExpr> annotations):
 {
-    PrimitiveType ret;
+    PrimitiveType.Primitive primitive;
 }
 {
     (
-        "boolean" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.BOOLEAN, annotations); }
+        "boolean" { primitive = PrimitiveType.Primitive.BOOLEAN; }
      |
-        "char" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.CHAR, annotations); }
+        "char" { primitive = PrimitiveType.Primitive.CHAR; }
      |
-        "byte" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.BYTE, annotations); }
+        "byte" { primitive = PrimitiveType.Primitive.BYTE; }
      |
-        "short" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.SHORT, annotations); }
+        "short" { primitive = PrimitiveType.Primitive.SHORT; }
      |
-        "int" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.INT, annotations); }
+        "int" { primitive = PrimitiveType.Primitive.INT; }
      |
-        "long" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.LONG, annotations); }
+        "long" { primitive = PrimitiveType.Primitive.LONG; }
      |
-        "float" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.FLOAT, annotations); }
+        "float" { primitive = PrimitiveType.Primitive.FLOAT; }
      |
-        "double" { ret = new PrimitiveType(tokenRange(), PrimitiveType.Primitive.DOUBLE, annotations); }
+        "double" { primitive = PrimitiveType.Primitive.DOUBLE; }
     )
-    { return ret; }
+    { return new PrimitiveType(range(annotatedBegin(annotations, token()), token()), primitive, annotations); }
 }
 
 /**
