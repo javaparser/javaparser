@@ -774,6 +774,29 @@ class DefaultPrettyPrinterTest {
     }
 
     @Test
+    void aNodeWithManyChildrenPrintsInLinearTime() {
+        StringBuilder members = new StringBuilder();
+        for (int i = 0; i < 20_000; i++) {
+            members.append("    // m")
+                    .append(i)
+                    .append("\n    void m")
+                    .append(i)
+                    .append("() {}\n");
+        }
+        // The orphan comment makes the class a node whose children include comments.
+        CompilationUnit cu = StaticJavaParser.parse("class A {\n" + members + "    /* orphan */\n}\n");
+
+        String printed = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> getDefaultPrinter(printerConfiguration)
+                .print(cu));
+        String legacyPrinted = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> new PrettyPrinter().print(cu));
+
+        assertTrue(printed.contains("// m19999" + System.lineSeparator()));
+        assertTrue(printed.contains("void m19999() {"));
+        assertTrue(printed.contains("/* orphan */"));
+        assertTrue(legacyPrinted.contains("/* orphan */"));
+    }
+
+    @Test
     void trailingSpacesBeforeALineSeparatorInALineCommentAreTrimmed() {
         // Only a newline or carriage return ends a line comment, so U+2028 stays in its content.
         CompilationUnit cu = StaticJavaParser.parse("class A {\n    // x  \u2028\n    void f() {}\n}\n");
