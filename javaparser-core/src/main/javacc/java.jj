@@ -615,14 +615,20 @@ TOKEN :
       | <HEXADECIMAL_FLOATING_POINT_LITERAL>
   >
 |
+  // JLS 3.10.2 DecimalFloatingPointLiteral. Factor these alternatives to keep
+  // GeneratedJavaParserTokenManager.jjMoveNfa_0 below HotSpot's 8,000-byte limit (see #5247).
   < #DECIMAL_FLOATING_POINT_LITERAL:
-        <DECIMAL_LITERAL> "." (<DECIMAL_LITERAL>)? (<DECIMAL_EXPONENT>)? (["f","F","d","D"])?
-      | "." <DECIMAL_LITERAL> (<DECIMAL_EXPONENT>)? (["f","F","d","D"])?
-      | <DECIMAL_LITERAL> <DECIMAL_EXPONENT> (["f","F","d","D"])?
-      | <DECIMAL_LITERAL> (<DECIMAL_EXPONENT>)? ["f","F","d","D"]
+        (
+          <DECIMAL_LITERAL> "." (<DECIMAL_LITERAL>)?
+        | "." <DECIMAL_LITERAL>
+        ) (<DECIMAL_EXPONENT>)? (["f","F","d","D"])?
+      | <DECIMAL_LITERAL> (
+          <DECIMAL_EXPONENT> (["f","F","d","D"])?
+        | ["f","F","d","D"]
+        )
   >
 |
-  < #DECIMAL_EXPONENT: ["e","E"] (["+","-"])? (<DECIMAL_LITERAL>)+ >
+  < #DECIMAL_EXPONENT: ["e","E"] (["+","-"])? <DECIMAL_LITERAL> >
 |
   < #HEXADECIMAL_FLOATING_POINT_LITERAL:
         <HEX_LITERAL> (".")? <HEXADECIMAL_EXPONENT> (["f","F","d","D"])?
