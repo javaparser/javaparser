@@ -128,6 +128,13 @@ public class LexicalPreservingPrinter {
             if (!node.isRegistered(observer)) {
                 node.registerForSubtree(observer);
             }
+            // The comment of a node is not a child node, so registerForSubtree does not observe it and a change
+            // of its content would go unnoticed. Orphan comments are children and are already observed.
+            node.getAllContainedComments().forEach(comment -> {
+                if (!comment.isRegistered(observer)) {
+                    comment.register(observer);
+                }
+            });
         });
         return node;
     }
@@ -162,6 +169,13 @@ public class LexicalPreservingPrinter {
                 return;
             }
             if (property == ObservableProperty.RANGE || property == ObservableProperty.COMMENTED_NODE) {
+                return;
+            }
+            if (observedNode instanceof Comment && property == ObservableProperty.CONTENT) {
+                // There is no concrete syntax model for a comment: its text is the token that holds it, so that
+                // token is replaced with one carrying the new content. The content of the comment is still the
+                // old one here, which is how its token is found.
+                updateCommentContent((Comment) observedNode, (String) newValue);
                 return;
             }
             // Handle node replacements with TokenOwnerDetector, when the tokens of the observed node are not in a
@@ -269,6 +283,75 @@ public class LexicalPreservingPrinter {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+        }
+
+        /*
+         * Replaces the token(s) holding the comment with token(s) carrying its new content. The token is searched
+         * in the text of every ancestor, because an orphan comment is held by the text of its container and the
+         * comment of a node by the text in which that node is a child. When no ancestor holds it as a token, the
+         * comment is a child and its own text holds the token.
+         */
+        private void updateCommentContent(Comment comment, String newContent) {
+            // An attached comment has no parent node, only a commented node, whose ancestors hold its token.
+            Set<Node> ancestors = Collections.newSetFromMap(new IdentityHashMap<>());
+            comment.getParentNode().ifPresent(node -> addAncestors(node, ancestors));
+            comment.getCommentedNode().ifPresent(node -> addAncestors(node, ancestors));
+            for (Node ancestor : ancestors) {
+                NodeText nodeText = getOrCreateNodeText(ancestor);
+                if (nodeText != null) {
+                    // The same comment token can be held by the text of several ancestors, and which of them is
+                    // printed depends on the node printing starts from, so every holding text is updated.
+                    replaceCommentTokens(comment, newContent, findTextHolding(comment, nodeText));
+                }
+            }
+            NodeText ownText = getOrCreateNodeText(comment);
+            if (ownText != null) {
+                replaceCommentTokens(comment, newContent, ownText);
+            }
+        }
+
+        private void addAncestors(Node node, Set<Node> ancestors) {
+            for (Node ancestor = node;
+                    ancestor != null;
+                    ancestor = ancestor.getParentNode().orElse(null)) {
+                ancestors.add(ancestor);
+            }
+        }
+
+        private boolean replaceCommentTokens(Comment comment, String newContent, NodeText nodeText) {
+            List<TokenTextElement> matchingTokens = findTokenTextElementForComment(comment, nodeText);
+            if (matchingTokens.isEmpty()) {
+                return false;
+            }
+            int index = nodeText.findElement(element -> element == matchingTokens.get(0));
+            List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
+                    nodeText.getElements().subList(0, index));
+            for (int i = 0; i < matchingTokens.size(); i++) {
+                nodeText.removeElement(index);
+            }
+            for (TokenTextElement newElement :
+                    makeCommentTokens(commentWithContent(comment, newContent), indentationText(existingIndent))) {
+                nodeText.addElement(index++, newElement);
+            }
+            return true;
+        }
+
+        private Comment commentWithContent(Comment comment, String newContent) {
+            Comment copy;
+            if (comment.isTraditionalJavadocComment()) {
+                copy = new TraditionalJavadocComment(newContent);
+            } else if (comment.isMarkdownComment()) {
+                copy = new MarkdownComment(newContent);
+            } else if (comment.isLineComment()) {
+                copy = new LineComment(newContent);
+            } else if (comment.isBlockComment()) {
+                copy = new BlockComment(newContent);
+            } else {
+                throw new UnsupportedOperationException(
+                        "Unknown type of comment: " + comment.getClass().getSimpleName());
+            }
+            comment.getRange().ifPresent(copy::setRange);
+            return copy;
         }
 
         /*
