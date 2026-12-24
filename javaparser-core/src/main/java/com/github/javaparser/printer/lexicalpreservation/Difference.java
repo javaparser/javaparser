@@ -756,17 +756,39 @@ public class Difference {
      * cannot be distinguished from the comment of another node.
      */
     private void removeCommentAtTheEndOfTheLine(Node removedNode) {
-        int index = originalIndex;
-        while (index < originalElements.size() && !originalElements.get(index).isNewline()) {
-            TextElement element = originalElements.get(index);
+        removeCommentAtTheEndOfTheLine(removedNode, node, nodeText, originalIndex);
+    }
+
+    /*
+     * Removes the comment of the removed node from the rest of the line that starts at the given index of the text of the
+     * container. When this text ends before the line, the line continues in the text of the parent of the container: for
+     * example, the comment of the last statement of a switch entry is in the text of the switch.
+     */
+    private void removeCommentAtTheEndOfTheLine(
+            Node removedNode, Node container, NodeText containerText, int startIndex) {
+        List<TextElement> elements = containerText.getElements();
+        int index = startIndex;
+        while (index < elements.size() && !elements.get(index).isNewline()) {
+            TextElement element = elements.get(index);
             if (element.getRange().isPresent() && isCommentOf(removedNode, element)) {
-                nodeText.removeElement(index);
-                while (index > originalIndex && originalElements.get(index - 1).isSpaceOrTab()) {
-                    nodeText.removeElement(--index);
+                containerText.removeElement(index);
+                // The spaces between the node and its comment are removed too
+                while (index > startIndex && elements.get(index - 1).isSpaceOrTab()) {
+                    containerText.removeElement(--index);
                 }
                 return;
             }
             index++;
+        }
+        Node parent = container.getParentNode().orElse(null);
+        // The end of line is in this text, or there is no other text where the line could continue
+        if (index < elements.size() || parent == null || !LexicalPreservingPrinter.isAvailableOn(parent)) {
+            return;
+        }
+        NodeText parentText = LexicalPreservingPrinter.getOrCreateNodeText(parent);
+        int containerIndex = parentText.tryToFindChild(container);
+        if (containerIndex != NodeText.NOT_FOUND) {
+            removeCommentAtTheEndOfTheLine(removedNode, parent, parentText, containerIndex + 1);
         }
     }
 
