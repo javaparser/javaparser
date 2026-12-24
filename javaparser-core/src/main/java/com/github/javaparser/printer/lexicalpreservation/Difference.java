@@ -426,6 +426,7 @@ public class Difference {
      *
      * Indentation and unindentation operations update the indentation state
      * instead of inserting ordinary text elements.
+     * A node added after an end of line is indented.
      *
      * @return true if a leftover difference element was handled;
      *         false if there was no leftover difference element
@@ -443,6 +444,15 @@ public class Difference {
                 } else if (addedElement.isUnindent()) {
                     removeIndent();
                 } else {
+                    // A node that starts a line needs an indentation, because no original space is left to give it:
+                    // for example "g();" added after "break;" at the end of a switch entry is aligned with "break;".
+                    // - only a node: an added end of line or closing brace is written as is;
+                    // - only after an end of line: in "case 9 -> g();", the node follows the arrow on the same line.
+                    if (addedElement.isChild()
+                            && originalIndex > 0
+                            && originalElements.get(originalIndex - 1).isNewline()) {
+                        originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                    }
                     nodeText.addElement(originalIndex, addedElement.toTextElement());
                     originalIndex++;
                 }

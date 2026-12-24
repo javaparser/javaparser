@@ -876,6 +876,8 @@ public class ConcreteSyntaxModel {
                                 IS_PRESENT,
                                 sequence(space(), child(ObservableProperty.EXPRESSION))),
                         semicolon()));
+        // The end of line that follows an entry is not part of the entry: it belongs to the switch, as the one that
+        // follows a statement belongs to the block
         concreteSyntaxModelByClass.put(
                 SwitchEntry.class,
                 sequence(
@@ -893,7 +895,11 @@ public class ConcreteSyntaxModel {
                                                         list(ObservableProperty.LABELS)),
                                                 token(GeneratedJavaParserConstants._DEFAULT)),
                                         token(GeneratedJavaParserConstants.COLON),
-                                        newline()),
+                                        list(
+                                                ObservableProperty.STATEMENTS,
+                                                newline(),
+                                                sequence(newline(), indent()),
+                                                unindent())),
                                 sequence(
                                         conditional(
                                                 ObservableProperty.LABELS,
@@ -925,10 +931,8 @@ public class ConcreteSyntaxModel {
                                                 token(GeneratedJavaParserConstants._DEFAULT)),
                                         space(),
                                         token(GeneratedJavaParserConstants.ARROW),
-                                        space())),
-                        indent(),
-                        list(ObservableProperty.STATEMENTS, newline(), none(), newline()),
-                        unindent()));
+                                        space(),
+                                        list(ObservableProperty.STATEMENTS)))));
         concreteSyntaxModelByClass.put(
                 SwitchStmt.class,
                 sequence(
@@ -940,7 +944,7 @@ public class ConcreteSyntaxModel {
                         space(),
                         token(GeneratedJavaParserConstants.LBRACE),
                         newline(),
-                        list(ObservableProperty.ENTRIES, none(), indent(), unindent()),
+                        list(ObservableProperty.ENTRIES, newline(), indent(), sequence(newline(), unindent())),
                         token(GeneratedJavaParserConstants.RBRACE)));
         concreteSyntaxModelByClass.put(
                 SwitchExpr.class,
@@ -953,7 +957,7 @@ public class ConcreteSyntaxModel {
                         space(),
                         token(GeneratedJavaParserConstants.LBRACE),
                         newline(),
-                        list(ObservableProperty.ENTRIES, none(), indent(), unindent()),
+                        list(ObservableProperty.ENTRIES, newline(), indent(), sequence(newline(), unindent())),
                         token(GeneratedJavaParserConstants.RBRACE)));
         concreteSyntaxModelByClass.put(
                 SynchronizedStmt.class,
