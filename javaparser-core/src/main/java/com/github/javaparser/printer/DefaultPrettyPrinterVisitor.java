@@ -1104,15 +1104,22 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
     public void visit(final UnaryExpr n, final Void arg) {
         printOrphanCommentsBeforeThisChildNode(n);
         printComment(n.getComment(), arg);
-        if (n.getOperator().isPrefix()) {
-            printer.print(n.getOperator().asString());
+        final UnaryExpr.Operator operator = n.getOperator();
+        if (operator == null) {
+            // The generated constructor assigns the expression before the operator, so an
+            // AstObserver printing the node inside parentChange sees it without an operator.
+            n.getExpression().accept(this, arg);
+            return;
+        }
+        if (operator.isPrefix()) {
+            printer.print(operator.asString());
             if (UnaryOperatorSeparation.isRequired(n)) {
                 printer.print(" ");
             }
         }
         n.getExpression().accept(this, arg);
-        if (n.getOperator().isPostfix()) {
-            printer.print(n.getOperator().asString());
+        if (operator.isPostfix()) {
+            printer.print(operator.asString());
         }
     }
 
