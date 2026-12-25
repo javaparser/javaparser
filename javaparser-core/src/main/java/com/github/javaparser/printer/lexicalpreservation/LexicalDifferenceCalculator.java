@@ -36,6 +36,7 @@ import com.github.javaparser.printer.Stringable;
 import com.github.javaparser.printer.concretesyntaxmodel.*;
 import com.github.javaparser.printer.lexicalpreservation.changes.*;
 import com.github.javaparser.utils.LineSeparator;
+import com.github.javaparser.utils.Utils;
 import java.util.*;
 
 class LexicalDifferenceCalculator {
@@ -213,6 +214,20 @@ class LexicalDifferenceCalculator {
         return CsmElement.newline(node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
     }
 
+    /*
+     * Returns true if the list was already empty before the change, but its delimiters are written in the source code
+     * of the node: for example the parentheses of "@X()". A line break or a space is not a delimiter to look for.
+     */
+    private boolean isWrittenWithoutElement(CsmList list, Node node) {
+        CsmElement opening = list.getPreceeding();
+        return opening instanceof CsmToken
+                && !((CsmToken) opening).isWhiteSpace()
+                && LexicalPreservingPrinter.isAvailableOn(node)
+                && Utils.valueIsNullOrEmpty(list.getProperty().getRawValue(node))
+                && LexicalPreservingPrinter.getOrCreateNodeText(node).getElements().stream()
+                        .anyMatch(opening::isCorrespondingElement);
+    }
+
     private void calculatedSyntaxModelForNode(CsmElement csm, Node node, List<CsmElement> elements, Change change) {
         if (csm instanceof CsmSequence) {
             CsmSequence csmSequence = (CsmSequence) csm;
@@ -264,7 +279,8 @@ class LexicalDifferenceCalculator {
                     }
                     nodeList = (NodeList<?>) rawValue;
                 }
-                if (!nodeList.isEmpty()) {
+                // An empty list has no delimiters, except those already written in the source code, as in "@X()"
+                if (!nodeList.isEmpty() || isWrittenWithoutElement(csmList, node)) {
                     calculatedSyntaxModelForNode(csmList.getPreceeding(), node, elements, change);
                     for (int i = 0; i < nodeList.size(); i++) {
                         if (i != 0) {
