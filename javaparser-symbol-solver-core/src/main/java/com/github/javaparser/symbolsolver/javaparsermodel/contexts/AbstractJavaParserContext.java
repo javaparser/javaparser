@@ -153,6 +153,7 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
         // First check if there are any pattern expressions available to this node.
         Context parentContext = optionalParentContext.get();
         if (parentContext instanceof BinaryExprContext
+                || parentContext instanceof ConditionalExprContext
                 || parentContext instanceof IfStatementContext
                 || parentContext instanceof SwitchEntryContext) {
             List<TypePatternExpr> typePatternExprs =
