@@ -2516,7 +2516,9 @@ ReceiverParameter ReceiverParameter():
     partialType = Type(emptyNodeList())
     id = ReceiverParameterId()
     {
-        return new ReceiverParameter(range(partialType, token()), annotations, partialType, id);
+        // The annotations are part of the receiver parameter: it begins with the first of them, or else with its type
+        JavaToken begin = orIfInvalid(nodeListBegin(annotations), partialType);
+        return new ReceiverParameter(range(begin, token()), annotations, partialType, id);
     }
 }
 
