@@ -742,6 +742,38 @@ public class InstanceOfTest {
         }
     }
 
+    @Test
+    public void calculateResolvedType_patternVariableInIfBlock() {
+        CompilationUnit cu =
+                parse("class X { Object f; void m(Object o) {" + " if (o instanceof String s) { f = s; } } }");
+        NameExpr name = cu.findAll(NameExpr.class).stream()
+                .filter(n -> n.getNameAsString().equals("s"))
+                .findFirst()
+                .get();
+        assertEquals("java.lang.String", name.calculateResolvedType().describe());
+    }
+
+    @Test
+    public void calculateResolvedType_patternVariableShadowingField() {
+        CompilationUnit cu = parse("class X { Object f; long hidden; void m(Object o) {"
+                + " if (o instanceof String hidden) { f = hidden; } } }");
+        NameExpr name = cu.findAll(NameExpr.class).stream()
+                .filter(n -> n.getNameAsString().equals("hidden"))
+                .findFirst()
+                .get();
+        assertEquals("java.lang.String", name.calculateResolvedType().describe());
+    }
+
+    @Test
+    public void calculateResolvedType_variableOfEnclosingBlock() {
+        CompilationUnit cu = parse("class X { Object f; void m() { int s = 1; { f = s; } } }");
+        NameExpr name = cu.findAll(NameExpr.class).stream()
+                .filter(n -> n.getNameAsString().equals("s"))
+                .findFirst()
+                .get();
+        assertEquals("int", name.calculateResolvedType().describe());
+    }
+
     private MethodDeclaration getMethodByName(String name) {
         return compilationUnit.findAll(MethodDeclaration.class).stream()
                 .filter(methodDeclaration -> methodDeclaration.getNameAsString().equals(name))
