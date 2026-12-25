@@ -690,49 +690,11 @@ public class LexicalPreservingPrinter {
                 // which consist of a single token), all the tokens making up the MarkdownComment need to be found to
                 // be able to correctly replace or delete it.
                 matchingTokens = new ArrayList<>();
-                ArrayList<TextElement> maybeMatchingTokens = new ArrayList<>();
-                boolean inMatch = false;
-                String oldContent = oldValue.asMarkdownComment().getContent();
-                for (TextElement textElement : elements) {
-                    if (inMatch) {
-                        // If a matching start has been found, then add all following tokens to maybeMatchingTokens
-                        // until either a matching end is found, at which point the token range is added to
-                        // matchingTokens, or a non-whitespace, non-comment token is found at which point we know the
-                        // maybeMatchingTokens do not actually match the markdown comment (just some prefix of it), so
-                        // maybeMatchingTokens is cleared.
-                        maybeMatchingTokens.add(textElement);
-                        if (textElement.isToken(SINGLE_LINE_COMMENT) && oldContent.endsWith(textElement.expand())) {
-                            // We have a matching start and end, so check that the full text matches.
-                            StringBuilder sb = new StringBuilder();
-                            for (TextElement elem : maybeMatchingTokens) {
-                                sb.append(((TokenTextElement) elem).getText());
-                            }
-                            if (sb.toString().equals(oldContent)) {
-                                matchingTokens.addAll(maybeMatchingTokens.stream()
-                                        .map(e -> (TokenTextElement) e)
-                                        .collect(toList()));
-                                // Clear and continue, since multiple markdown comments may have the same content
-                                maybeMatchingTokens.clear();
-                                inMatch = false;
-                            } else {
-                                maybeMatchingTokens.clear();
-                                inMatch = false;
-                            }
-                        }
-                    } else if (textElement.isToken(SINGLE_LINE_COMMENT)
-                            && oldContent.startsWith(((TokenTextElement) textElement).getText())) {
-                        // Found a line comment that matches the first line of the markdown comment.
-                        TokenTextElement startToken = (TokenTextElement) textElement;
-                        maybeMatchingTokens.add(startToken);
-                        // A one-line Markdown comment is a single token. Completing the match only on a later
-                        // SINGLE_LINE_COMMENT would leave that case unmatched and later drop the method node.
-                        if (oldContent.equals(startToken.getText())) {
-                            matchingTokens.add(startToken);
-                            maybeMatchingTokens.clear();
-                            inMatch = false;
-                        } else {
-                            inMatch = true;
-                        }
+                String content = oldValue.asMarkdownComment().getContent();
+                for (int i = 0; i < elements.size(); i++) {
+                    // Do not stop on a match, since multiple markdown comments may have the same content
+                    if (elements.get(i).isToken(SINGLE_LINE_COMMENT)) {
+                        matchingTokens.addAll(findMarkdownTokensFrom(i, elements, content));
                     }
                 }
             } else {
@@ -752,6 +714,26 @@ public class LexicalPreservingPrinter {
                                             .get()
                                             .contains(t.getToken().getRange().get())))
                     .collect(toList());
+        }
+
+        /*
+         * Returns the tokens that make up the given Markdown content, starting from the given index, or an empty list if
+         * the elements from this index are not the whole content.
+         */
+        private List<TokenTextElement> findMarkdownTokensFrom(int index, List<TextElement> elements, String content) {
+            List<TokenTextElement> tokens = new ArrayList<>();
+            int length = 0;
+            for (int i = index; i < elements.size() && length < content.length(); i++) {
+                TextElement element = elements.get(i);
+                // Not this comment: a node is written here, or the text differs from the rest of the content
+                if (!(element instanceof TokenTextElement) || !content.startsWith(element.expand(), length)) {
+                    return Collections.emptyList();
+                }
+                tokens.add((TokenTextElement) element);
+                length += element.expand().length();
+            }
+            // The elements may end before the content does
+            return length == content.length() ? tokens : Collections.emptyList();
         }
 
         /**
