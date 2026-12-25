@@ -225,9 +225,9 @@ public class LexicalPreservingPrinter {
                         if (((Comment) oldValue).isOrphan()) {
                             nodeText = getOrCreateNodeText(observedNode);
                         }
-                        nodeText = findTextOfComment((Comment) oldValue, nodeText);
+                        nodeText = CommentFinder.findTextOfComment((Comment) oldValue, nodeText);
                         Pair<Integer, Integer> indexAndCount =
-                                getIndexAndCountOfCommentTokens((Comment) oldValue, nodeText);
+                                CommentFinder.getIndexAndCountOfCommentTokens((Comment) oldValue, nodeText);
                         int index = indexAndCount.a;
                         for (int i = 0; i < indexAndCount.b; i++) {
                             nodeText.removeElement(index);
@@ -243,9 +243,9 @@ public class LexicalPreservingPrinter {
                     }
                 } else {
                     // this is a replacement of a comment
-                    nodeText = findTextOfComment((Comment) oldValue, nodeText);
+                    nodeText = CommentFinder.findTextOfComment((Comment) oldValue, nodeText);
                     List<TokenTextElement> matchingTokens =
-                            findTokenTextElementForComment((Comment) oldValue, nodeText);
+                            CommentFinder.findTokenTextElementForComment((Comment) oldValue, nodeText);
                     if ((oldValue instanceof MarkdownComment && matchingTokens.isEmpty())
                             || (!(oldValue instanceof MarkdownComment) && matchingTokens.size() != 1)) {
                         throw new IllegalStateException("The matching comment to be replaced could not be found");
@@ -269,77 +269,6 @@ public class LexicalPreservingPrinter {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
-        }
-
-        /*
-         * The text that contains the tokens of a comment, the given text being the one of the container of its node.
-         */
-        private NodeText findTextOfComment(Comment comment, NodeText nodeText) {
-            return findTextOfTrailingComment(comment).orElseGet(() -> findTextHolding(comment, nodeText));
-        }
-
-        /*
-         * The text that contains a comment written after its node on the same line. When the node ends its container,
-         * the rest of the line is not in the text of the container but in the text of an ancestor: for example, the
-         * comment of the last statement of a switch entry is in the text of the switch.
-         */
-        private Optional<NodeText> findTextOfTrailingComment(Comment comment) {
-            Node child = comment.getCommentedNode().orElse(null);
-            while (child != null) {
-                Node container = child.getParentNode().orElse(null);
-                if (container == null || !isAvailableOn(container)) {
-                    return Optional.empty();
-                }
-                NodeText containerText = getOrCreateNodeText(container);
-                int childIndex = containerText.tryToFindChild(child);
-                if (childIndex == NodeText.NOT_FOUND) {
-                    return Optional.empty();
-                }
-                List<TextElement> endOfLine = endOfLineFrom(childIndex, containerText.getElements());
-                if (!findTokenTextElementForComment(comment, endOfLine).isEmpty()) {
-                    return Optional.of(containerText);
-                }
-                // The end of line is in this text, so the line does not continue in the text of an ancestor
-                if (childIndex + endOfLine.size() < containerText.numberOfElements()) {
-                    return Optional.empty();
-                }
-                child = container;
-            }
-            return Optional.empty();
-        }
-
-        /*
-         * The text that holds a comment, starting from the text where it is expected: the comment is held by a text
-         * nested in it when it is written inside the type written in front of the variables of a declaration, whose
-         * text belongs to that type.
-         */
-        private NodeText findTextHolding(Comment comment, NodeText nodeText) {
-            if (holds(nodeText, comment) || !comment.hasRange()) {
-                return nodeText;
-            }
-            for (TextElement element : nodeText.getElements()) {
-                if (element instanceof ChildTextElement) {
-                    Node child = ((ChildTextElement) element).getChild();
-                    if (child.hasRange()
-                            && child.getRange()
-                                    .get()
-                                    .contains(comment.getRange().get())) {
-                        NodeText childText = findTextHolding(comment, getOrCreateNodeText(child));
-                        if (holds(childText, comment)) {
-                            return childText;
-                        }
-                    }
-                }
-            }
-            return nodeText;
-        }
-
-        // A comment is held by a text as a child, or as a token
-        private boolean holds(NodeText nodeText, Comment comment) {
-            return nodeText.tryToFindChild(comment) != NodeText.NOT_FOUND
-                    || nodeText.getElements().stream()
-                            .anyMatch(element -> element instanceof TokenTextElement
-                                    && element.getRange().equals(comment.getRange()));
         }
 
         private boolean isCompleteLine(List<TextElement> elements, int index) {
@@ -516,224 +445,6 @@ public class LexicalPreservingPrinter {
             return tokens.stream()
                     .map(t -> new TokenTextElement(new JavaToken(range, t.getTokenKind(), t.getText(), null, null)))
                     .collect(toList());
-        }
-
-        private Pair<Integer, Integer> getIndexAndCountOfCommentTokens(Comment oldValue, NodeText nodeText) {
-            List<TokenTextElement> matchingTokens = findTokenTextElementForComment(oldValue, nodeText);
-            if (!matchingTokens.isEmpty()) {
-                TextElement matchingElement = matchingTokens.get(0);
-                return new Pair<>(nodeText.findElement(element -> element == matchingElement), matchingTokens.size());
-            }
-            // If no matching TokenTextElements were found, we try searching through ChildTextElements as well
-            List<ChildTextElement> matchingChilds = findChildTextElementForComment(oldValue, nodeText);
-            ChildTextElement matchingChild = matchingChilds.get(0);
-            return new Pair<>(
-                    nodeText.findElement(matchingChild.and(matchingChild.matchByRange())), matchingChilds.size());
-        }
-
-        /*
-         * Comment
-         */
-        private List<ChildTextElement> findChildTextElementForComment(Comment oldValue, NodeText nodeText) {
-            List<ChildTextElement> matchingChildElements;
-            matchingChildElements = selectMatchingChildElements(oldValue, nodeText);
-            if (matchingChildElements.size() > 1) {
-                // Duplicate child nodes found, refine the result
-                matchingChildElements = matchingChildElements.stream()
-                        .filter(t -> t.getChild().hasRange() && oldValue.hasRange())
-                        .filter(t -> t.getChild()
-                                        .getRange()
-                                        .get()
-                                        .equals(oldValue.getRange().get())
-                                || (t.getChild().getComment().isPresent()
-                                        && t.getChild().getComment().get().hasRange()
-                                        && t.getChild()
-                                                .getComment()
-                                                .get()
-                                                .getRange()
-                                                .get()
-                                                .equals(oldValue.getRange().get())))
-                        .collect(toList());
-            }
-            if (matchingChildElements.size() != 1) {
-                throw new IllegalStateException(
-                        "The matching child text element for the comment to be removed could not be found.");
-            }
-            return matchingChildElements;
-        }
-
-        private List<ChildTextElement> selectMatchingChildElements(Comment oldValue, NodeText nodeText) {
-            List<ChildTextElement> result = new ArrayList<>();
-            List<ChildTextElement> childTextElements = nodeText.getElements().stream()
-                    .filter(e -> e.isChild())
-                    .map(c -> (ChildTextElement) c)
-                    .collect(toList());
-            ListIterator<ChildTextElement> iterator = childTextElements.listIterator();
-            while (iterator.hasNext()) {
-                ChildTextElement textElement = iterator.next();
-                if (textElement.isComment() && isSameComment(((Comment) textElement.getChild()), oldValue)) {
-                    result.add(textElement);
-                    continue;
-                }
-                Node node = textElement.getChild();
-                if (node.getComment().isPresent()
-                        && isSameComment(node.getComment().get(), oldValue)) {
-                    result.add(textElement);
-                    continue;
-                }
-            }
-            return result;
-        }
-
-        private boolean isSameComment(Comment childValue, Comment oldValue) {
-            return childValue.getContent().equals(oldValue.getContent());
-        }
-
-        // The indentation printed in front of the following lines of a Javadoc is not part of its content when the
-        // comment was built in code, so it is ignored when matching its token.
-        private String stripIndentationOfFollowingLines(String content) {
-            return content.replaceAll("(\\r\\n|\\r|\\n)[ \\t]+", "$1");
-        }
-
-        /*
-         * Finds the tokens of a comment in the text of the container of its node. They are searched next to the node
-         * first, because the comments of several nodes of the container may have the same content and the same range. The
-         * text may also be the one of an ancestor: the comment is then searched after the child that contains the node.
-         */
-        private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, NodeText nodeText) {
-            List<TextElement> elements = nodeText.getElements();
-            int nodeIndex =
-                    oldValue.getCommentedNode().map(nodeText::tryToFindChild).orElse(NodeText.NOT_FOUND);
-            if (nodeIndex != NodeText.NOT_FOUND) {
-                List<TokenTextElement> matchingTokens =
-                        findTokenTextElementForComment(oldValue, elementsInFrontOf(nodeIndex, elements));
-                if (matchingTokens.isEmpty()) {
-                    matchingTokens = findTokenTextElementForComment(oldValue, endOfLineFrom(nodeIndex, elements));
-                }
-                if (!matchingTokens.isEmpty()) {
-                    return matchingTokens;
-                }
-            } else {
-                // The node ends a child of this text, and its comment is written after that child on the same line
-                int ancestorIndex = findAncestorOfCommentedNode(oldValue, nodeText);
-                if (ancestorIndex != NodeText.NOT_FOUND) {
-                    List<TokenTextElement> matchingTokens =
-                            findTokenTextElementForComment(oldValue, endOfLineFrom(ancestorIndex, elements));
-                    if (!matchingTokens.isEmpty()) {
-                        return matchingTokens;
-                    }
-                }
-            }
-            return findTokenTextElementForComment(oldValue, elements);
-        }
-
-        /*
-         * Returns the index, in the given text, of the closest ancestor of the commented node, or NOT_FOUND.
-         */
-        private int findAncestorOfCommentedNode(Comment comment, NodeText nodeText) {
-            Node ancestor =
-                    comment.getCommentedNode().flatMap(Node::getParentNode).orElse(null);
-            while (ancestor != null) {
-                int index = nodeText.tryToFindChild(ancestor);
-                if (index != NodeText.NOT_FOUND) {
-                    return index;
-                }
-                ancestor = ancestor.getParentNode().orElse(null);
-            }
-            return NodeText.NOT_FOUND;
-        }
-
-        /*
-         * Returns the elements between the node at the given index and the previous node, comments excluded.
-         */
-        private List<TextElement> elementsInFrontOf(int nodeIndex, List<TextElement> elements) {
-            int start = nodeIndex;
-            while (start > 0
-                    && (!elements.get(start - 1).isChild()
-                            || elements.get(start - 1).isComment())) {
-                start--;
-            }
-            return elements.subList(start, nodeIndex);
-        }
-
-        /*
-         * Returns the elements from the given index to the end of the line.
-         */
-        private List<TextElement> endOfLineFrom(int index, List<TextElement> elements) {
-            int end = index;
-            while (end < elements.size() && !elements.get(end).isNewline()) {
-                end++;
-            }
-            return elements.subList(index, end);
-        }
-
-        /*
-         * Finds the tokens of a comment in the given elements.
-         */
-        private List<TokenTextElement> findTokenTextElementForComment(Comment oldValue, List<TextElement> elements) {
-            List<TokenTextElement> matchingTokens;
-            if (oldValue instanceof TraditionalJavadocComment) {
-                matchingTokens = elements.stream()
-                        .filter(e -> e.isToken(JAVADOC_COMMENT))
-                        .map(e -> (TokenTextElement) e)
-                        .filter(t -> stripIndentationOfFollowingLines(t.getText())
-                                .equals(stripIndentationOfFollowingLines(oldValue.asString())))
-                        .collect(toList());
-            } else if (oldValue instanceof BlockComment) {
-                matchingTokens = elements.stream()
-                        .filter(e -> e.isToken(MULTI_LINE_COMMENT))
-                        .map(e -> (TokenTextElement) e)
-                        .filter(t -> t.getText().equals(oldValue.asString()))
-                        .collect(toList());
-            } else if (oldValue instanceof MarkdownComment) {
-                // Because a MarkdownComment consists of a sequence of tokens (as opposed to the other comment types
-                // which consist of a single token), all the tokens making up the MarkdownComment need to be found to
-                // be able to correctly replace or delete it.
-                matchingTokens = new ArrayList<>();
-                String content = oldValue.asMarkdownComment().getContent();
-                for (int i = 0; i < elements.size(); i++) {
-                    // Do not stop on a match, since multiple markdown comments may have the same content
-                    if (elements.get(i).isToken(SINGLE_LINE_COMMENT)) {
-                        matchingTokens.addAll(findMarkdownTokensFrom(i, elements, content));
-                    }
-                }
-            } else {
-                matchingTokens = elements.stream()
-                        .filter(e -> e.isToken(SINGLE_LINE_COMMENT))
-                        .map(e -> (TokenTextElement) e)
-                        .filter(t -> t.getText().trim().equals((oldValue.asString()).trim()))
-                        .collect(toList());
-            }
-            // To check that a comment matches in the list of tokens, if exists the range must be always checked,
-            // as comments with the same content may exist on different lines.
-            return matchingTokens.stream()
-                    .filter(t -> (!t.getToken().hasRange() && !oldValue.hasRange())
-                            || (t.getToken().hasRange()
-                                    && oldValue.hasRange()
-                                    && oldValue.getRange()
-                                            .get()
-                                            .contains(t.getToken().getRange().get())))
-                    .collect(toList());
-        }
-
-        /*
-         * Returns the tokens that make up the given Markdown content, starting from the given index, or an empty list if
-         * the elements from this index are not the whole content.
-         */
-        private List<TokenTextElement> findMarkdownTokensFrom(int index, List<TextElement> elements, String content) {
-            List<TokenTextElement> tokens = new ArrayList<>();
-            int length = 0;
-            for (int i = index; i < elements.size() && length < content.length(); i++) {
-                TextElement element = elements.get(i);
-                // Not this comment: a node is written here, or the text differs from the rest of the content
-                if (!(element instanceof TokenTextElement) || !content.startsWith(element.expand(), length)) {
-                    return Collections.emptyList();
-                }
-                tokens.add((TokenTextElement) element);
-                length += element.expand().length();
-            }
-            // The elements may end before the content does
-            return length == content.length() ? tokens : Collections.emptyList();
         }
 
         /**
