@@ -21,28 +21,19 @@
 
 package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
-import com.github.javaparser.ast.NodeList;
-import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
-import com.github.javaparser.ast.nodeTypes.NodeWithTypeArguments;
-import com.github.javaparser.ast.type.TypeParameter;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
-import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
-import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
-import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
-import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserTypeParameter;
-import com.github.javaparser.symbolsolver.reflectionmodel.ReflectionClassDeclaration;
+import com.github.javaparser.symbolsolver.logic.MemberResolutionLogic;
 import com.google.common.base.Preconditions;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -92,79 +83,14 @@ public class AnonymousClassDeclarationContext extends AbstractJavaParserContext<
             }
         }
 
-        // if is interface and candidate method list is empty, we should check the Object Methods
-        if (candidateMethods.isEmpty()
-                && myDeclaration.getSuperTypeDeclaration().isInterface()) {
-            SymbolReference<ResolvedMethodDeclaration> res = MethodResolutionLogic.solveMethodInType(
-                    new ReflectionClassDeclaration(Object.class, typeSolver), name, argumentsTypes, false);
-            if (res.isSolved()) {
-                candidateMethods.add(res.getCorrespondingDeclaration());
-            }
-        }
-
         return MethodResolutionLogic.findMostApplicable(candidateMethods, name, argumentsTypes, typeSolver);
     }
 
     @Override
     public SymbolReference<ResolvedTypeDeclaration> solveType(String name, List<ResolvedType> typeArguments) {
-        List<TypeDeclaration> typeDeclarations = myDeclaration.findMembersOfKind(TypeDeclaration.class);
-
-        Optional<SymbolReference<ResolvedTypeDeclaration>> exactMatch = typeDeclarations.stream()
-                .filter(internalType -> internalType.getName().getId().equals(name))
-                .findFirst()
-                .map(internalType ->
-                        SymbolReference.solved(JavaParserFacade.get(typeSolver).getTypeDeclaration(internalType)));
-
-        if (exactMatch.isPresent()) {
-            return exactMatch.get();
-        }
-
-        Optional<SymbolReference<ResolvedTypeDeclaration>> recursiveMatch = typeDeclarations.stream()
-                .filter(internalType -> name.startsWith(String.format("%s.", internalType.getName())))
-                .findFirst()
-                .map(internalType -> JavaParserFactory.getContext(internalType, typeSolver)
-                        .solveType(name.substring(internalType.getName().getId().length() + 1)));
-
-        if (recursiveMatch.isPresent()) {
-            return recursiveMatch.get();
-        }
-
-        Optional<SymbolReference<ResolvedTypeDeclaration>> typeArgumentsMatch = wrappedNode
-                .getTypeArguments()
-                .map(nodes ->
-                        ((NodeWithTypeArguments<?>) nodes).getTypeArguments().orElse(new NodeList<>()))
-                .orElse(new NodeList<>())
-                .stream()
-                .filter(type -> type.toString().equals(name))
-                .findFirst()
-                .map(matchingType -> SymbolReference.solved(
-                        new JavaParserTypeParameter(new TypeParameter(matchingType.toString()), typeSolver)));
-
-        if (typeArgumentsMatch.isPresent()) {
-            return typeArgumentsMatch.get();
-        }
-
-        // Look into extended classes and implemented interfaces
-        for (ResolvedReferenceType ancestor : myDeclaration.getAncestors()) {
-            // look at names of extended classes and implemented interfaces (this may not be important because they are
-            // checked in CompilationUnitContext)
-            Optional<ResolvedReferenceTypeDeclaration> optionalTypeDeclaration = ancestor.getTypeDeclaration();
-            if (optionalTypeDeclaration.isPresent()) {
-                ResolvedReferenceTypeDeclaration typeDeclaration = optionalTypeDeclaration.get();
-                if (typeDeclaration.getName().equals(name)) {
-                    return SymbolReference.solved(typeDeclaration);
-                }
-                // look into internal types of extended classes and implemented interfaces
-                try {
-                    for (ResolvedTypeDeclaration internalTypeDeclaration : typeDeclaration.internalTypes()) {
-                        if (internalTypeDeclaration.getName().equals(name)) {
-                            return SymbolReference.solved(internalTypeDeclaration);
-                        }
-                    }
-                } catch (UnsupportedOperationException e) {
-                    // just continue using the next ancestor
-                }
-            }
+        SymbolReference<ResolvedTypeDeclaration> member = MemberResolutionLogic.solveTypeInMembers(myDeclaration, name);
+        if (member.isSolved()) {
+            return member;
         }
 
         return solveTypeInParentContext(name, typeArguments);

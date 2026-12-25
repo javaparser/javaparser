@@ -27,7 +27,6 @@ import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
-import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
@@ -39,7 +38,6 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.core.resolution.MethodUsageResolutionCapability;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
-import com.github.javaparser.symbolsolver.javaparsermodel.contexts.ObjectCreationContext;
 import com.github.javaparser.symbolsolver.logic.AbstractClassDeclaration;
 import com.github.javaparser.symbolsolver.logic.MemberResolutionLogic;
 import com.google.common.collect.ImmutableList;
@@ -55,25 +53,31 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
 
     private final TypeSolver typeSolver;
     private final ObjectCreationExpr wrappedNode;
-    private final ResolvedTypeDeclaration superTypeDeclaration;
+    private final ResolvedReferenceType superType;
     private final String name = "Anonymous-" + UUID.randomUUID();
 
     public JavaParserAnonymousClassDeclaration(ObjectCreationExpr wrappedNode, TypeSolver typeSolver) {
         this.typeSolver = typeSolver;
         this.wrappedNode = wrappedNode;
+        Context context = JavaParserFactory.getContext(wrappedNode.getType(), typeSolver);
+        superType = wrappedNode.getType().convertToSupertype(context);
+    }
 
-        ClassOrInterfaceType superType = wrappedNode.getType();
-        String superTypeName = superType.getName().getId();
-        if (superType.getScope().isPresent()) {
-            superTypeName = superType.getScope().get().asString() + "." + superTypeName;
-        }
+    // Wrappers of the same creation expression represent the same class. Distinct expressions
+    // can be structurally equal, so both equals and hashCode use node identity.
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof JavaParserAnonymousClassDeclaration
+                && wrappedNode == ((JavaParserAnonymousClassDeclaration) other).wrappedNode;
+    }
 
-        Context context = new ObjectCreationContext(wrappedNode, typeSolver);
-        superTypeDeclaration = context.solveType(superTypeName).getCorrespondingDeclaration();
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(wrappedNode);
     }
 
     public ResolvedTypeDeclaration getSuperTypeDeclaration() {
-        return superTypeDeclaration;
+        return superType.getTypeDeclaration().get();
     }
 
     public <T extends Node> List<T> findMembersOfKind(final Class<T> memberClass) {
@@ -112,27 +116,22 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
 
     @Override
     public Optional<ResolvedReferenceType> getSuperClass() {
-        ResolvedReferenceTypeDeclaration superRRTD = superTypeDeclaration.asReferenceType();
-        if (superRRTD == null) {
-            return Optional.empty();
-        }
-        return Optional.of(new ReferenceTypeImpl(superRRTD));
+        // JLS 15.9.1: an anonymous implementation of an interface directly extends Object.
+        return Optional.of(getSuperTypeDeclaration().isInterface() ? object() : superType);
     }
 
     @Override
     public List<ResolvedReferenceType> getInterfaces() {
-        return superTypeDeclaration.asReferenceType().getAncestors().stream()
-                .filter(type -> type.getTypeDeclaration().isPresent())
-                .filter(type -> type.getTypeDeclaration().get().isInterface())
-                .collect(Collectors.toList());
+        // Only an interface named in the creation expression is a direct superinterface (JLS 15.9.1).
+        return getSuperTypeDeclaration().isInterface() ? Collections.singletonList(superType) : Collections.emptyList();
     }
 
     @Override
     public List<ResolvedConstructorDeclaration> getConstructors() {
-        if (superTypeDeclaration.isInterface()) {
+        if (getSuperTypeDeclaration().isInterface()) {
             return Collections.singletonList(new DefaultConstructorDeclaration<>(this));
         }
-        return superTypeDeclaration.asReferenceType().getConstructors();
+        return getSuperTypeDeclaration().asReferenceType().getConstructors();
     }
 
     @Override
@@ -142,15 +141,11 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
 
     @Override
     public List<ResolvedReferenceType> getAncestors(boolean acceptIncompleteList) {
-        ImmutableList.Builder<ResolvedReferenceType> builder = ImmutableList.builder();
-
-        // Only add the super type if it is present (e.g. java.lang.Object has no super class)
-        getSuperClass().ifPresent(builder::add);
-
-        // All all ancestors of the super type..?
-        builder.addAll(superTypeDeclaration.asReferenceType().getAncestors(acceptIncompleteList));
-
-        return builder.build();
+        // The supertype is resolved on construction, so the direct ancestor list is always complete.
+        return ImmutableList.<ResolvedReferenceType>builder()
+                .add(getSuperClass().get())
+                .addAll(getInterfaces())
+                .build();
     }
 
     @Override
@@ -193,12 +188,18 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
 
     @Override
     public boolean isAssignableBy(ResolvedType type) {
-        return false;
+        return new ReferenceTypeImpl(this).isAssignableBy(type);
     }
 
     @Override
     public boolean isAssignableBy(ResolvedReferenceTypeDeclaration other) {
-        return false;
+        return isAssignableBy(new ReferenceTypeImpl(other));
+    }
+
+    @Override
+    public boolean canBeAssignedTo(ResolvedReferenceTypeDeclaration other) {
+        // Declaration-level assignment has no target type arguments. Use the raw target type.
+        return new ReferenceTypeImpl(other, Collections.emptyList()).isAssignableBy(new ReferenceTypeImpl(this));
     }
 
     @Override
