@@ -530,7 +530,7 @@ public class ConcreteSyntaxModel {
         concreteSyntaxModelByClass.put(LongLiteralExpr.class, sequence(comment(), attribute(ObservableProperty.VALUE)));
         concreteSyntaxModelByClass.put(
                 MarkerAnnotationExpr.class,
-                sequence(comment(), token(GeneratedJavaParserConstants.AT), attribute(ObservableProperty.NAME)));
+                sequence(comment(), token(GeneratedJavaParserConstants.AT), child(ObservableProperty.NAME)));
         concreteSyntaxModelByClass.put(
                 MatchAllPatternExpr.class,
                 sequence(comment(), token(GeneratedJavaParserConstants.UNNAMED_PLACEHOLDER)));
