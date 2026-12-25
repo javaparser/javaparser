@@ -113,7 +113,7 @@ public class ReflectionRecordDeclaration extends AbstractTypeDeclaration
 
         ReflectionRecordDeclaration that = (ReflectionRecordDeclaration) o;
 
-        if (!clazz.getCanonicalName().equals(that.clazz.getCanonicalName())) return false;
+        if (!clazz.equals(that.clazz)) return false;
 
         return true;
     }
