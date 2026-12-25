@@ -94,6 +94,19 @@ public class ConcreteSyntaxModel {
                 sequence(token(GeneratedJavaParserConstants.GT)));
     }
 
+    /**
+     * The receiver parameter of a method or of the constructor of an inner class, in front of the other parameters.
+     */
+    private static CsmElement receiverParameter() {
+        // A comma follows the receiver parameter only in front of other parameters: "m(X this, int i)", but "m(X this)"
+        return conditional(
+                ObservableProperty.RECEIVER_PARAMETER,
+                IS_PRESENT,
+                sequence(
+                        child(ObservableProperty.RECEIVER_PARAMETER),
+                        conditional(ObservableProperty.PARAMETERS, IS_NOT_EMPTY, sequence(comma(), space()))));
+    }
+
     static {
         // /
         // / Body
@@ -189,6 +202,7 @@ public class ConcreteSyntaxModel {
                         typeParameters(),
                         child(ObservableProperty.NAME),
                         token(GeneratedJavaParserConstants.LPAREN),
+                        receiverParameter(),
                         list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
                         token(GeneratedJavaParserConstants.RPAREN),
                         list(
@@ -320,7 +334,6 @@ public class ConcreteSyntaxModel {
                                 FLAG,
                                 sequence(token(GeneratedJavaParserConstants.STATIC), space())),
                         child(ObservableProperty.BODY)));
-        // A comma follows the receiver parameter only in front of other parameters: "m(X this, int i)", but "m(X this)"
         concreteSyntaxModelByClass.put(
                 MethodDeclaration.class,
                 sequence(
@@ -332,15 +345,7 @@ public class ConcreteSyntaxModel {
                         space(),
                         child(ObservableProperty.NAME),
                         token(GeneratedJavaParserConstants.LPAREN),
-                        conditional(
-                                ObservableProperty.RECEIVER_PARAMETER,
-                                IS_PRESENT,
-                                sequence(
-                                        child(ObservableProperty.RECEIVER_PARAMETER),
-                                        conditional(
-                                                ObservableProperty.PARAMETERS,
-                                                IS_NOT_EMPTY,
-                                                sequence(comma(), space())))),
+                        receiverParameter(),
                         list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
                         token(GeneratedJavaParserConstants.RPAREN),
                         list(
