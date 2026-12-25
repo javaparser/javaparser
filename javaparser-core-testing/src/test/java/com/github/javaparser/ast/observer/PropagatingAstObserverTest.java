@@ -89,4 +89,18 @@ class PropagatingAstObserverTest {
         assertTrue(member.asFieldDeclaration().getVariable(0).isRegistered(observer));
         assertTrue(member.asFieldDeclaration().getVariables().isRegistered(observer));
     }
+
+    /**
+     * The comment of a node is not one of its children, but its changes are notified too.
+     */
+    @Test
+    void commentsOfTheNodesAreObserved() {
+        CompilationUnit cu = parser.parse("// first\npackage p;\nclass A {\n    // second\n    int a;\n}\n");
+        AstObserver observer = new PropagatingAstObserver() {};
+
+        cu.registerForSubtree(observer);
+
+        assertTrue(cu.getComment().get().isRegistered(observer));
+        assertTrue(cu.getType(0).getMember(0).getComment().get().isRegistered(observer));
+    }
 }
