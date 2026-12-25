@@ -164,6 +164,11 @@ public class LexicalPreservingPrinter {
             if (property == ObservableProperty.RANGE || property == ObservableProperty.COMMENTED_NODE) {
                 return;
             }
+            // The concrete syntax model does not describe the comments, so their tokens are replaced directly
+            if (observedNode instanceof Comment && property == ObservableProperty.CONTENT) {
+                changeContent((Comment) observedNode, (String) newValue);
+                return;
+            }
             // Handle node replacements with TokenOwnerDetector, when the tokens of the observed node are not in a
             // text of its own
             if (oldValue instanceof Node && newValue instanceof Node && !isAvailableOn(observedNode)) {
@@ -250,18 +255,11 @@ public class LexicalPreservingPrinter {
                             || (!(oldValue instanceof MarkdownComment) && matchingTokens.size() != 1)) {
                         throw new IllegalStateException("The matching comment to be replaced could not be found");
                     }
-                    Comment newComment = (Comment) newValue;
-                    TokenTextElement firstMatchingElement = matchingTokens.get(0);
-                    int index = nodeText.findElement(element -> element == firstMatchingElement);
-                    List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
-                            nodeText.getElements().subList(0, index));
-                    // When replacing a MarkdownComment, all matching tokens must be removed before adding new ones
-                    for (int i = 0; i < matchingTokens.size(); i++) {
-                        nodeText.removeElement(index);
-                    }
-                    for (TokenTextElement newElement : makeCommentTokens(newComment, indentationText(existingIndent))) {
-                        nodeText.addElement(index++, newElement);
-                    }
+                    replaceCommentTokens(
+                            nodeText,
+                            matchingTokens,
+                            (Comment) newValue,
+                            indentationInFrontOf(matchingTokens, nodeText));
                 }
             }
             NodeText nodeText = getOrCreateNodeText(observedNode);
@@ -269,6 +267,73 @@ public class LexicalPreservingPrinter {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+        }
+
+        /*
+         * Writes the new content of a comment in place of the old one, which the comment still has at this point: its
+         * tokens are searched by their content.
+         */
+        private void changeContent(Comment comment, String newContent) {
+            Node commentedNode = comment.getCommentedNode().orElse(null);
+            // An orphan comment has a text of its own. Another comment is in the text of the container of its node.
+            // A node without container, like a compilation unit, has its comment in its own text
+            Node textOwner = commentedNode == null
+                    ? comment
+                    : commentedNode.getParentNode().orElse(commentedNode);
+            // Without text yet, there is nothing to change: the comment will be written with its new content
+            if (!isAvailableOn(textOwner)) {
+                return;
+            }
+            NodeText nodeText = getOrCreateNodeText(textOwner);
+            if (commentedNode != null) {
+                nodeText = CommentFinder.findTextOfComment(comment, nodeText);
+            }
+            List<TokenTextElement> tokens = CommentFinder.findTokenTextElementForComment(comment, nodeText);
+            if (tokens.isEmpty()) {
+                return;
+            }
+            // The text of an orphan comment starts with the comment, so its indentation is in the text of its container
+            List<TextElement> indentation =
+                    commentedNode == null ? findIndentation(comment) : indentationInFrontOf(tokens, nodeText);
+            // The copy has the range of the comment, so its tokens can be found again
+            replaceCommentTokens(nodeText, tokens, comment.clone().setContent(newContent), indentation);
+        }
+
+        /*
+         * Returns the indentation of the line on which the given tokens of a comment start.
+         */
+        private List<TextElement> indentationInFrontOf(List<TokenTextElement> commentTokens, NodeText nodeText) {
+            return IndentationCalculator.computeFromPrecedingElements(
+                    nodeText.getElements().subList(0, indexOfFirst(commentTokens, nodeText)));
+        }
+
+        /*
+         * Replaces the tokens of a comment with those of a new comment, on a line that has the given indentation.
+         */
+        private void replaceCommentTokens(
+                NodeText nodeText,
+                List<TokenTextElement> oldTokens,
+                Comment newComment,
+                List<TextElement> indentation) {
+            int index = indexOfFirst(oldTokens, nodeText);
+            // Created before the old tokens are removed, to keep the text unchanged when the new content is rejected
+            List<TokenTextElement> newTokens = makeCommentTokens(newComment, indentationText(indentation));
+            // A MarkdownComment has several tokens
+            for (int i = 0; i < oldTokens.size(); i++) {
+                nodeText.removeElement(index);
+            }
+            for (TokenTextElement newToken : newTokens) {
+                nodeText.addElement(index++, newToken);
+            }
+        }
+
+        /*
+         * Returns the index of the first of the given tokens. It is searched by identity, because other comments may
+         * have equal tokens.
+         */
+        private int indexOfFirst(List<TokenTextElement> tokens, NodeText nodeText) {
+            TokenTextElement firstToken = tokens.get(0);
+            return nodeText.findElement(element -> element == firstToken);
         }
 
         private boolean isCompleteLine(List<TextElement> elements, int index) {
