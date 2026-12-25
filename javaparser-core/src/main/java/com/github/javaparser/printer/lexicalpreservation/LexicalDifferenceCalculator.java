@@ -351,41 +351,19 @@ class LexicalDifferenceCalculator {
             }
             elements.add(new CsmToken(csmAttribute.getTokenType(node, value.toString(), text), text));
         } else if ((csm instanceof CsmString) && (node instanceof StringLiteralExpr)) {
-            // fix #2382:
-            // This method calculates the syntax model _after_ the change has been applied.
-            // If the given change is a PropertyChange, the returned model should
-            // contain the new value, otherwise the original/current value should be used.
-            if (change instanceof PropertyChange) {
-                elements.add(new CsmToken(
-                        GeneratedJavaParserConstants.STRING_LITERAL,
-                        "\"" + ((PropertyChange) change).getNewValue() + "\""));
-            } else {
-                elements.add(new CsmToken(
-                        GeneratedJavaParserConstants.STRING_LITERAL,
-                        "\"" + ((StringLiteralExpr) node).getValue() + "\""));
-            }
+            Object value = change.getValue(((CsmString) csm).getProperty(), node);
+            elements.add(new CsmToken(GeneratedJavaParserConstants.STRING_LITERAL, "\"" + value + "\""));
         } else if ((csm instanceof CsmString) && (node instanceof TextBlockLiteralExpr)) {
             // Per https://openjdk.java.net/jeps/378#1--Line-terminators, any 'CRLF' and 'CR' are turned into 'LF'
             // before interpreting the text
             String eol = node.getLineEndingStyle().toString();
             // FIXME: csm should be CsmTextBlock -- See also #2677
-            if (change instanceof PropertyChange) {
-                elements.add(new CsmToken(
-                        GeneratedJavaParserConstants.TEXT_BLOCK_LITERAL,
-                        "\"\"\"" + eol + ((PropertyChange) change).getNewValue() + "\"\"\""));
-            } else {
-                elements.add(new CsmToken(
-                        GeneratedJavaParserConstants.TEXT_BLOCK_LITERAL,
-                        "\"\"\"" + eol + ((TextBlockLiteralExpr) node).getValue() + "\"\"\""));
-            }
+            Object value = change.getValue(((CsmString) csm).getProperty(), node);
+            elements.add(
+                    new CsmToken(GeneratedJavaParserConstants.TEXT_BLOCK_LITERAL, "\"\"\"" + eol + value + "\"\"\""));
         } else if ((csm instanceof CsmChar) && (node instanceof CharLiteralExpr)) {
-            if (change instanceof PropertyChange) {
-                elements.add(new CsmToken(
-                        GeneratedJavaParserConstants.CHAR, "'" + ((PropertyChange) change).getNewValue() + "'"));
-            } else {
-                elements.add(new CsmToken(
-                        GeneratedJavaParserConstants.CHAR, "'" + ((CharLiteralExpr) node).getValue() + "'"));
-            }
+            Object value = change.getValue(((CsmChar) csm).getProperty(), node);
+            elements.add(new CsmToken(GeneratedJavaParserConstants.CHARACTER_LITERAL, "'" + value + "'"));
         } else if (csm instanceof CsmMix) {
             CsmMix csmMix = (CsmMix) csm;
             List<CsmElement> mixElements = new LinkedList<>();
