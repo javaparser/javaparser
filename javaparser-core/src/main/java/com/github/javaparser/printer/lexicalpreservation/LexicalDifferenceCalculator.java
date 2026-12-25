@@ -24,9 +24,7 @@ import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
-import com.github.javaparser.ast.expr.CharLiteralExpr;
 import com.github.javaparser.ast.expr.LambdaExpr;
-import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
@@ -148,55 +146,60 @@ class LexicalDifferenceCalculator {
         }
     }
 
+    /*
+     * Returns the difference made by the removal of the element at the given index of the list.
+     */
     List<DifferenceElement> calculateListRemovalDifference(
             ObservableProperty observableProperty, NodeList<?> nodeList, int index) {
-        Node container = nodeList.getParentNodeForChildren();
-        CsmElement element = ConcreteSyntaxModel.forClass(container.getClass());
-        CalculatedSyntaxModel original = calculatedSyntaxModelForNode(element, container);
-        CalculatedSyntaxModel after =
-                calculatedSyntaxModelAfterListRemoval(element, observableProperty, nodeList, index);
-        return new DifferenceElementCalculator().calculate(original, after);
+        return calculateDifference(
+                nodeList.getParentNodeForChildren(), new ListRemovalChange(observableProperty, index));
     }
 
+    /*
+     * Returns the difference made by the addition of a node at the given index of the list.
+     */
     List<DifferenceElement> calculateListAdditionDifference(
             ObservableProperty observableProperty, NodeList<?> nodeList, int index, Node nodeAdded) {
-        Node container = nodeList.getParentNodeForChildren();
-        CsmElement element = ConcreteSyntaxModel.forClass(container.getClass());
-        CalculatedSyntaxModel original = calculatedSyntaxModelForNode(element, container);
-        CalculatedSyntaxModel after =
-                calculatedSyntaxModelAfterListAddition(element, observableProperty, nodeList, index, nodeAdded);
-        return new DifferenceElementCalculator().calculate(original, after);
+        return calculateDifference(
+                nodeList.getParentNodeForChildren(), new ListAdditionChange(observableProperty, index, nodeAdded));
     }
 
+    /*
+     * Returns the difference made by the replacement of the element at the given index of the list.
+     */
     List<DifferenceElement> calculateListReplacementDifference(
             ObservableProperty observableProperty, NodeList<?> nodeList, int index, Node newValue) {
-        Node container = nodeList.getParentNodeForChildren();
-        CsmElement element = ConcreteSyntaxModel.forClass(container.getClass());
-        CalculatedSyntaxModel original = calculatedSyntaxModelForNode(element, container);
-        CalculatedSyntaxModel after =
-                calculatedSyntaxModelAfterListReplacement(element, observableProperty, nodeList, index, newValue);
-        return new DifferenceElementCalculator().calculate(original, after);
+        return calculateDifference(
+                nodeList.getParentNodeForChildren(), new ListReplacementChange(observableProperty, index, newValue));
     }
 
+    /*
+     * Applies to the text of the node the difference made by the new value of one of its properties.
+     */
     void calculatePropertyChange(
             NodeText nodeText, Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
         if (nodeText == null) {
             throw new NullPointerException();
         }
-        CsmElement element = ConcreteSyntaxModel.forClass(observedNode.getClass());
-        CalculatedSyntaxModel original = calculatedSyntaxModelForNode(element, observedNode);
-        CalculatedSyntaxModel after =
-                calculatedSyntaxModelAfterPropertyChange(element, observedNode, property, oldValue, newValue);
-        List<DifferenceElement> differenceElements = new DifferenceElementCalculator().calculate(original, after);
+        List<DifferenceElement> differenceElements =
+                calculateDifference(observedNode, new PropertyChange(property, oldValue, newValue));
         Difference difference = new Difference(differenceElements, nodeText, observedNode);
         difference.apply();
     }
 
+    /*
+     * Returns the difference between the syntax models of the node before and after the change.
+     */
+    private List<DifferenceElement> calculateDifference(Node node, Change change) {
+        CsmElement csm = ConcreteSyntaxModel.forClass(node.getClass());
+        CalculatedSyntaxModel original = calculatedSyntaxModelForNode(csm, node);
+        CalculatedSyntaxModel after = calculatedSyntaxModelAfterChange(csm, node, change);
+        return new DifferenceElementCalculator().calculate(original, after);
+    }
+
     // Visible for testing
     CalculatedSyntaxModel calculatedSyntaxModelForNode(CsmElement csm, Node node) {
-        List<CsmElement> elements = new LinkedList<>();
-        calculatedSyntaxModelForNode(csm, node, elements, new NoChange());
-        return new CalculatedSyntaxModel(elements);
+        return calculatedSyntaxModelAfterChange(csm, node, new NoChange());
     }
 
     CalculatedSyntaxModel calculatedSyntaxModelForNode(Node node) {
@@ -204,14 +207,97 @@ class LexicalDifferenceCalculator {
     }
 
     /*
-     * Returns the token to print for the specified node: an end of line token of the concrete syntax model uses the
-     * system line separator, so it is replaced by the line separator of the source code of the node.
+     * Returns the syntax model that the node will have once the change is applied.
      */
-    private CsmElement withLineSeparatorOf(Node node, CsmToken token) {
-        if (!token.isNewLine()) {
-            return token;
+    private CalculatedSyntaxModel calculatedSyntaxModelAfterChange(CsmElement csm, Node node, Change change) {
+        List<CsmElement> elements = new LinkedList<>();
+        calculateElement(csm, node, elements, change);
+        return new CalculatedSyntaxModel(elements);
+    }
+
+    /*
+     * Adds to the elements what the given element of the concrete syntax model prints for the node.
+     *
+     * The change is not applied to the node yet, so a value must always be read through the change: it returns the new
+     * value of the changed property, and the current value of the other properties.
+     */
+    private void calculateElement(CsmElement csm, Node node, List<CsmElement> elements, Change change) {
+        if (csm instanceof CsmSequence) {
+            ((CsmSequence) csm).getElements().forEach(e -> calculateElement(e, node, elements, change));
+        } else if (csm instanceof CsmMix) {
+            List<CsmElement> mixElements = new LinkedList<>();
+            ((CsmMix) csm).getElements().forEach(e -> calculateElement(e, node, mixElements, change));
+            elements.add(new CsmMix(mixElements));
+        } else if (csm instanceof CsmConditional) {
+            CsmConditional csmConditional = (CsmConditional) csm;
+            boolean satisfied = change.evaluate(csmConditional, node);
+            calculateElement(
+                    satisfied ? csmConditional.getThenElement() : csmConditional.getElseElement(),
+                    node,
+                    elements,
+                    change);
+        } else if (csm instanceof CsmSingleReference) {
+            calculateSingleReference((CsmSingleReference) csm, node, elements, change);
+        } else if (csm instanceof CsmList) {
+            calculateList((CsmList) csm, node, elements, change);
+        } else if (csm instanceof CsmArrayBrackets) {
+            calculateArrayBrackets((CsmArrayBrackets) csm, node, elements, change);
+        } else if (csm instanceof CsmAttribute) {
+            elements.add(attributeToken((CsmAttribute) csm, node, change));
+        } else if (csm instanceof CsmString) {
+            elements.add(stringToken((CsmString) csm, node, change));
+        } else if (csm instanceof CsmChar) {
+            Object value = change.getValue(((CsmChar) csm).getProperty(), node);
+            elements.add(new CsmToken(GeneratedJavaParserConstants.CHARACTER_LITERAL, "'" + value + "'"));
+        } else if (csm instanceof CsmToken) {
+            elements.add(withLineSeparatorOf(node, (CsmToken) csm));
+        } else if (csm instanceof CsmIndent || csm instanceof CsmUnindent || csm instanceof CsmChild) {
+            elements.add(csm);
+        } else if (csm instanceof CsmNone || csm instanceof CsmComment || csm instanceof CsmOrphanCommentsEnding) {
+            // Nothing to do: the comments are not part of the calculated model
+        } else {
+            throw new UnsupportedOperationException(
+                    "Not supported element type: " + csm.getClass().getSimpleName() + " " + csm);
         }
-        return CsmElement.newline(node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
+    }
+
+    /*
+     * Adds the node referenced by a property, if any.
+     */
+    private void calculateSingleReference(
+            CsmSingleReference csmSingleReference, Node node, List<CsmElement> elements, Change change) {
+        Node child = (Node) getValueOrNull(csmSingleReference.getProperty(), node, change);
+        if (node instanceof LambdaExpr && child instanceof ExpressionStmt) {
+            // Same edge-case as in DefaultPrettyPrinterVisitor.visit(LambdaExpr, Void)
+            child = ((ExpressionStmt) child).getExpression();
+        }
+        if (child != null) {
+            elements.add(new CsmChild(child));
+        }
+    }
+
+    /*
+     * Adds the nodes of a list, with their separators, between the delimiters of the list.
+     */
+    private void calculateList(CsmList csmList, Node node, List<CsmElement> elements, Change change) {
+        NodeList<?> nodeList = (NodeList<?>) getValueOrNull(csmList.getProperty(), node, change);
+        // A list can be missing, like the type arguments of a raw type
+        int size = nodeList == null ? 0 : nodeList.size();
+        // An empty list has no delimiters, except those already written in the source code, as in "@X()"
+        if (size == 0 && !isWrittenWithoutElement(csmList, node)) {
+            return;
+        }
+        calculateElement(csmList.getPreceeding(), node, elements, change);
+        for (int i = 0; i < size; i++) {
+            if (i != 0) {
+                calculateElement(csmList.getSeparatorPre(), node, elements, change);
+            }
+            elements.add(new CsmChild(nodeList.get(i)));
+            if (i != (size - 1)) {
+                calculateElement(csmList.getSeparatorPost(), node, elements, change);
+            }
+        }
+        calculateElement(csmList.getFollowing(), node, elements, change);
     }
 
     /*
@@ -228,153 +314,67 @@ class LexicalDifferenceCalculator {
                         .anyMatch(opening::isCorrespondingElement);
     }
 
-    private void calculatedSyntaxModelForNode(CsmElement csm, Node node, List<CsmElement> elements, Change change) {
-        if (csm instanceof CsmSequence) {
-            CsmSequence csmSequence = (CsmSequence) csm;
-            csmSequence.getElements().forEach(e -> calculatedSyntaxModelForNode(e, node, elements, change));
-        } else if (csm instanceof CsmComment) {
-            // nothing to do
-        } else if (csm instanceof CsmSingleReference) {
-            CsmSingleReference csmSingleReference = (CsmSingleReference) csm;
-            Node child;
-            if (change instanceof PropertyChange
-                    && ((PropertyChange) change).getProperty() == csmSingleReference.getProperty()) {
-                child = (Node) ((PropertyChange) change).getNewValue();
-                if (node instanceof LambdaExpr && child instanceof ExpressionStmt) {
-                    // Same edge-case as in DefaultPrettyPrinterVisitor.visit(LambdaExpr, Void)
-                    child = ((ExpressionStmt) child).getExpression();
-                }
-            } else {
-                child = csmSingleReference.getProperty().getValueAsSingleReference(node);
+    /*
+     * Adds the brackets of an array, on the side of the name or of the type. They are derived from the type (or the
+     * origin) the node has once the change is applied.
+     */
+    private void calculateArrayBrackets(
+            CsmArrayBrackets csmArrayBrackets, Node node, List<CsmElement> elements, Change change) {
+        if (csmArrayBrackets.isNameSide()) {
+            int levels = CsmArrayBrackets.nameSideLevels(node, change.getValue(ObservableProperty.TYPE, node));
+            for (int i = 0; i < levels; i++) {
+                elements.add(new CsmToken(GeneratedJavaParserConstants.LBRACKET));
+                elements.add(new CsmToken(GeneratedJavaParserConstants.RBRACKET));
             }
-            if (child != null) {
-                elements.add(new CsmChild(child));
-            }
-        } else if (csm instanceof CsmNone) {
-            // nothing to do
-        } else if (csm instanceof CsmToken) {
-            elements.add(withLineSeparatorOf(node, (CsmToken) csm));
-        } else if (csm instanceof CsmOrphanCommentsEnding) {
-            // nothing to do
-        } else if (csm instanceof CsmList) {
-            CsmList csmList = (CsmList) csm;
-            if (csmList.getProperty().isAboutNodes()) {
-                Object rawValue = change.getValue(csmList.getProperty(), node);
-                NodeList<?> nodeList;
-                if (rawValue instanceof Optional) {
-                    Optional<?> optional = (Optional<?>) rawValue;
-                    if (optional.isPresent()) {
-                        if (!(optional.get() instanceof NodeList)) {
-                            throw new IllegalStateException("Expected NodeList, found "
-                                    + optional.get().getClass().getCanonicalName());
-                        }
-                        nodeList = (NodeList<?>) optional.get();
-                    } else {
-                        nodeList = new NodeList<>();
-                    }
-                } else {
-                    if (!(rawValue instanceof NodeList)) {
-                        throw new IllegalStateException("Expected NodeList, found "
-                                + rawValue.getClass().getCanonicalName());
-                    }
-                    nodeList = (NodeList<?>) rawValue;
-                }
-                // An empty list has no delimiters, except those already written in the source code, as in "@X()"
-                if (!nodeList.isEmpty() || isWrittenWithoutElement(csmList, node)) {
-                    calculatedSyntaxModelForNode(csmList.getPreceeding(), node, elements, change);
-                    for (int i = 0; i < nodeList.size(); i++) {
-                        if (i != 0) {
-                            calculatedSyntaxModelForNode(csmList.getSeparatorPre(), node, elements, change);
-                        }
-                        elements.add(new CsmChild(nodeList.get(i)));
-                        if (i != (nodeList.size() - 1)) {
-                            calculatedSyntaxModelForNode(csmList.getSeparatorPost(), node, elements, change);
-                        }
-                    }
-                    calculatedSyntaxModelForNode(csmList.getFollowing(), node, elements, change);
-                }
-            } else {
-                Collection<?> collection = (Collection<?>) change.getValue(csmList.getProperty(), node);
-                if (!collection.isEmpty()) {
-                    calculatedSyntaxModelForNode(csmList.getPreceeding(), node, elements, change);
-                    boolean first = true;
-                    for (Iterator<?> it = collection.iterator(); it.hasNext(); ) {
-                        if (!first) {
-                            calculatedSyntaxModelForNode(csmList.getSeparatorPre(), node, elements, change);
-                        }
-                        Object value = it.next();
-                        if (value instanceof Modifier) {
-                            Modifier modifier = (Modifier) value;
-                            elements.add(new CsmToken(toToken(modifier)));
-                        } else {
-                            throw new UnsupportedOperationException("Not supported value found: "
-                                    + it.next().getClass().getSimpleName());
-                        }
-                        if (it.hasNext()) {
-                            calculatedSyntaxModelForNode(csmList.getSeparatorPost(), node, elements, change);
-                        }
-                        first = false;
-                    }
-                    calculatedSyntaxModelForNode(csmList.getFollowing(), node, elements, change);
-                }
-            }
-        } else if (csm instanceof CsmConditional) {
-            CsmConditional csmConditional = (CsmConditional) csm;
-            boolean satisfied = change.evaluate(csmConditional, node);
-            if (satisfied) {
-                calculatedSyntaxModelForNode(csmConditional.getThenElement(), node, elements, change);
-            } else {
-                calculatedSyntaxModelForNode(csmConditional.getElseElement(), node, elements, change);
-            }
-        } else if (csm instanceof CsmArrayBrackets) {
-            // The brackets are derived from the type (or the origin) the node has once the change is applied
-            CsmArrayBrackets csmArrayBrackets = (CsmArrayBrackets) csm;
-            if (csmArrayBrackets.isNameSide()) {
-                int levels = CsmArrayBrackets.nameSideLevels(node, change.getValue(ObservableProperty.TYPE, node));
-                for (int i = 0; i < levels; i++) {
-                    elements.add(new CsmToken(GeneratedJavaParserConstants.LBRACKET));
-                    elements.add(new CsmToken(GeneratedJavaParserConstants.RBRACKET));
-                }
-            } else if (CsmArrayBrackets.isTypeSide(change.getValue(ObservableProperty.ORIGIN, node))) {
-                calculatedSyntaxModelForNode(csmArrayBrackets.getTypeSideBrackets(), node, elements, change);
-            }
-        } else if (csm instanceof CsmIndent) {
-            elements.add(csm);
-        } else if (csm instanceof CsmUnindent) {
-            elements.add(csm);
-        } else if (csm instanceof CsmAttribute) {
-            CsmAttribute csmAttribute = (CsmAttribute) csm;
-            Object value = change.getValue(csmAttribute.getProperty(), node);
-            String text = value.toString();
-            if (value instanceof Stringable) {
-                text = ((Stringable) value).asString();
-            }
-            elements.add(new CsmToken(csmAttribute.getTokenType(node, value.toString(), text), text));
-        } else if ((csm instanceof CsmString) && (node instanceof StringLiteralExpr)) {
-            Object value = change.getValue(((CsmString) csm).getProperty(), node);
-            elements.add(new CsmToken(GeneratedJavaParserConstants.STRING_LITERAL, "\"" + value + "\""));
-        } else if ((csm instanceof CsmString) && (node instanceof TextBlockLiteralExpr)) {
+        } else if (CsmArrayBrackets.isTypeSide(change.getValue(ObservableProperty.ORIGIN, node))) {
+            calculateElement(csmArrayBrackets.getTypeSideBrackets(), node, elements, change);
+        }
+    }
+
+    /*
+     * Returns the token of an attribute, such as an identifier, an operator or a number.
+     */
+    private CsmToken attributeToken(CsmAttribute csmAttribute, Node node, Change change) {
+        Object value = change.getValue(csmAttribute.getProperty(), node);
+        String text = value.toString();
+        if (value instanceof Stringable) {
+            text = ((Stringable) value).asString();
+        }
+        return new CsmToken(csmAttribute.getTokenType(node, value.toString(), text), text);
+    }
+
+    /*
+     * Returns the token of a string literal or of a text block, with its quotes.
+     */
+    private CsmToken stringToken(CsmString csmString, Node node, Change change) {
+        Object value = change.getValue(csmString.getProperty(), node);
+        // FIXME: csm should be CsmTextBlock -- See also #2677
+        if (node instanceof TextBlockLiteralExpr) {
             // Per https://openjdk.java.net/jeps/378#1--Line-terminators, any 'CRLF' and 'CR' are turned into 'LF'
             // before interpreting the text
             String eol = node.getLineEndingStyle().toString();
-            // FIXME: csm should be CsmTextBlock -- See also #2677
-            Object value = change.getValue(((CsmString) csm).getProperty(), node);
-            elements.add(
-                    new CsmToken(GeneratedJavaParserConstants.TEXT_BLOCK_LITERAL, "\"\"\"" + eol + value + "\"\"\""));
-        } else if ((csm instanceof CsmChar) && (node instanceof CharLiteralExpr)) {
-            Object value = change.getValue(((CsmChar) csm).getProperty(), node);
-            elements.add(new CsmToken(GeneratedJavaParserConstants.CHARACTER_LITERAL, "'" + value + "'"));
-        } else if (csm instanceof CsmMix) {
-            CsmMix csmMix = (CsmMix) csm;
-            List<CsmElement> mixElements = new LinkedList<>();
-            csmMix.getElements().forEach(e -> calculatedSyntaxModelForNode(e, node, mixElements, change));
-            elements.add(new CsmMix(mixElements));
-        } else if (csm instanceof CsmChild) {
-            elements.add(csm);
-        } else {
-            throw new UnsupportedOperationException(
-                    "Not supported element type: " + csm.getClass().getSimpleName() + " " + csm);
+            return new CsmToken(GeneratedJavaParserConstants.TEXT_BLOCK_LITERAL, "\"\"\"" + eol + value + "\"\"\"");
         }
+        return new CsmToken(GeneratedJavaParserConstants.STRING_LITERAL, "\"" + value + "\"");
+    }
+
+    /*
+     * Returns the token to print for the specified node: an end of line token of the concrete syntax model uses the
+     * system line separator, so it is replaced by the line separator of the source code of the node.
+     */
+    private CsmElement withLineSeparatorOf(Node node, CsmToken token) {
+        if (!token.isNewLine()) {
+            return token;
+        }
+        return CsmElement.newline(node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
+    }
+
+    /*
+     * Returns the value of the property once the change is applied, or null if the node has no value.
+     */
+    private Object getValueOrNull(ObservableProperty property, Node node, Change change) {
+        Object value = change.getValue(property, node);
+        return value instanceof Optional ? ((Optional<?>) value).orElse(null) : value;
     }
 
     /**
@@ -395,9 +395,6 @@ class LexicalDifferenceCalculator {
                 "Not supported keyword " + modifier.getKeyword().name());
     }
 
-    // /
-    // / Methods that calculate CalculatedSyntaxModel
-    // /
     // Visible for testing
     CalculatedSyntaxModel calculatedSyntaxModelAfterPropertyChange(
             Node node, ObservableProperty property, Object oldValue, Object newValue) {
@@ -408,63 +405,31 @@ class LexicalDifferenceCalculator {
     // Visible for testing
     CalculatedSyntaxModel calculatedSyntaxModelAfterPropertyChange(
             CsmElement csm, Node node, ObservableProperty property, Object oldValue, Object newValue) {
-        List<CsmElement> elements = new LinkedList<>();
-        calculatedSyntaxModelForNode(csm, node, elements, new PropertyChange(property, oldValue, newValue));
-        return new CalculatedSyntaxModel(elements);
-    }
-
-    // Visible for testing
-    CalculatedSyntaxModel calculatedSyntaxModelAfterListRemoval(
-            CsmElement csm, ObservableProperty observableProperty, NodeList<?> nodeList, int index) {
-        List<CsmElement> elements = new LinkedList<>();
-        Node container = nodeList.getParentNodeForChildren();
-        calculatedSyntaxModelForNode(csm, container, elements, new ListRemovalChange(observableProperty, index));
-        return new CalculatedSyntaxModel(elements);
+        return calculatedSyntaxModelAfterChange(csm, node, new PropertyChange(property, oldValue, newValue));
     }
 
     // Visible for testing
     CalculatedSyntaxModel calculatedSyntaxModelAfterListAddition(
             CsmElement csm, ObservableProperty observableProperty, NodeList<?> nodeList, int index, Node nodeAdded) {
-        List<CsmElement> elements = new LinkedList<>();
-        Node container = nodeList.getParentNodeForChildren();
-        calculatedSyntaxModelForNode(
-                csm, container, elements, new ListAdditionChange(observableProperty, index, nodeAdded));
-        return new CalculatedSyntaxModel(elements);
+        return calculatedSyntaxModelAfterChange(
+                csm, nodeList.getParentNodeForChildren(), new ListAdditionChange(observableProperty, index, nodeAdded));
     }
 
     // Visible for testing
     CalculatedSyntaxModel calculatedSyntaxModelAfterListAddition(
             Node container, ObservableProperty observableProperty, int index, Node nodeAdded) {
-        CsmElement csm = ConcreteSyntaxModel.forClass(container.getClass());
-        Object rawValue = observableProperty.getRawValue(container);
-        if (!(rawValue instanceof NodeList)) {
-            throw new IllegalStateException(
-                    "Expected NodeList, found " + rawValue.getClass().getCanonicalName());
-        }
-        NodeList<?> nodeList = (NodeList<?>) rawValue;
-        return calculatedSyntaxModelAfterListAddition(csm, observableProperty, nodeList, index, nodeAdded);
+        return calculatedSyntaxModelAfterChange(
+                ConcreteSyntaxModel.forClass(container.getClass()),
+                container,
+                new ListAdditionChange(observableProperty, index, nodeAdded));
     }
 
     // Visible for testing
     CalculatedSyntaxModel calculatedSyntaxModelAfterListRemoval(
             Node container, ObservableProperty observableProperty, int index) {
-        CsmElement csm = ConcreteSyntaxModel.forClass(container.getClass());
-        Object rawValue = observableProperty.getRawValue(container);
-        if (!(rawValue instanceof NodeList)) {
-            throw new IllegalStateException(
-                    "Expected NodeList, found " + rawValue.getClass().getCanonicalName());
-        }
-        NodeList<?> nodeList = (NodeList<?>) rawValue;
-        return calculatedSyntaxModelAfterListRemoval(csm, observableProperty, nodeList, index);
-    }
-
-    // Visible for testing
-    private CalculatedSyntaxModel calculatedSyntaxModelAfterListReplacement(
-            CsmElement csm, ObservableProperty observableProperty, NodeList<?> nodeList, int index, Node newValue) {
-        List<CsmElement> elements = new LinkedList<>();
-        Node container = nodeList.getParentNodeForChildren();
-        calculatedSyntaxModelForNode(
-                csm, container, elements, new ListReplacementChange(observableProperty, index, newValue));
-        return new CalculatedSyntaxModel(elements);
+        return calculatedSyntaxModelAfterChange(
+                ConcreteSyntaxModel.forClass(container.getClass()),
+                container,
+                new ListRemovalChange(observableProperty, index));
     }
 }
