@@ -1528,4 +1528,13 @@ class ReflectionClassDeclarationTest extends AbstractSymbolResolutionTest {
             }
         }
     }
+
+    @Test
+    void equalsWorksForClassesWithoutCanonicalName() {
+        Class<?> type = new Object() {}.getClass();
+        ReflectionClassDeclaration first = new ReflectionClassDeclaration(type, typeResolver);
+        ReflectionClassDeclaration second = new ReflectionClassDeclaration(type, typeResolver);
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+    }
 }
