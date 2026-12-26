@@ -30,7 +30,7 @@ public class DefaultLexicalPreservingPrinter implements Printer {
     @Override
     public String print(Node node) {
         LexicalPreservingVisitor visitor = new LexicalPreservingVisitor();
-        final NodeText nodeText = LexicalPreservingPrinter.getOrCreateNodeText(node);
+        final NodeText nodeText = NodeTextProvider.getOrCreateNodeText(node);
         nodeText.getElements().forEach(element -> element.accept(visitor));
         return visitor.toString();
     }

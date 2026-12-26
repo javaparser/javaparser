@@ -60,7 +60,7 @@ class NodeText {
 
     /**
      * Returns the text of the given node, or nothing if the node has no text yet. The text is not created: see {@link
-     * LexicalPreservingPrinter#getOrCreateNodeText(Node)}.
+     * NodeTextProvider#getOrCreateNodeText(Node)}.
      */
     static Optional<NodeText> of(Node node) {
         return node.containsData(DATA_KEY) ? Optional.of(node.getData(DATA_KEY)) : Optional.empty();

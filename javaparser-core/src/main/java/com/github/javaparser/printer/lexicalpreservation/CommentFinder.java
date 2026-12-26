@@ -101,7 +101,7 @@ class CommentFinder {
                 Node child = ((ChildTextElement) element).getChild();
                 if (child.hasRange()
                         && child.getRange().get().contains(comment.getRange().get())) {
-                    NodeText childText = findTextHolding(comment, LexicalPreservingPrinter.getOrCreateNodeText(child));
+                    NodeText childText = findTextHolding(comment, NodeTextProvider.getOrCreateNodeText(child));
                     if (holds(childText, comment)) {
                         return childText;
                     }
