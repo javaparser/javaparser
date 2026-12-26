@@ -165,6 +165,16 @@ public class MethodResolutionLogic {
                 countOfMethodParametersDeclared, countOfNeedleArgumentsPassed, methodIsDeclaredWithVariadicParameter)) {
             return false;
         }
+        // Whether the call passes a single array in the final (variadic) position, e.g. m(new int[] {1}). Such an
+        // array is not a group of variable arity arguments, so its elements must not be widened or boxed component by
+        // component the way the grouped scalar arguments of m(1, 2) are. It is applicable either in the fixed arity
+        // form, if it is assignable to the variadic parameter type as a whole, or (JLS 15.12.2.4) as the single
+        // element of a variable arity invocation, if it is assignable to the component type: int[] matches
+        // Serializable..., Cloneable... and int[]..., but not double... or Integer...
+        boolean lastArgumentIsSingleArrayInVariadicPosition = methodIsDeclaredWithVariadicParameter
+                && countOfNeedleArgumentsPassed == countOfMethodParametersDeclared
+                && countOfNeedleArgumentsPassed > 0
+                && needleArgumentTypes.get(countOfNeedleArgumentsPassed - 1).isArray();
         if (methodIsDeclaredWithVariadicParameter) {
             // If the method declaration we're considering has a variadic parameter,
             // attempt to convert the given list of arguments to fit this pattern
@@ -288,14 +298,25 @@ public class MethodResolutionLogic {
                         if (convertToVariadicParameter(expectedDeclaredType).isAssignableBy(actualArgumentType)) {
                             continue;
                         }
-                        // Variadic arguments grouped into an array may match the component type through
-                        // boxing, unboxing or widening (JLS 15.12.2.4), e.g. print(1, 2) with print(Integer...)
-                        if (expectedDeclaredType.isArray()
+                        if (lastArgumentIsSingleArrayInVariadicPosition) {
+                            // A single array that is not assignable to the variadic parameter type may still be
+                            // the only element of a variable arity invocation (JLS 15.12.2.4), e.g.
+                            // m(new int[] {1}) with m(Serializable...), since int[] is a Serializable.
+                            if (expectedDeclaredType.isArray()
+                                    && expectedDeclaredType
+                                            .asArrayType()
+                                            .getComponentType()
+                                            .isAssignableBy(actualArgumentType)) {
+                                continue;
+                            }
+                        } else if (expectedDeclaredType.isArray()
                                 && actualArgumentType.isArray()
                                 && isBoxingCompatibleWithTypeSolver(
                                         expectedDeclaredType.asArrayType().getComponentType(),
                                         actualArgumentType.asArrayType().getComponentType(),
                                         typeSolver)) {
+                            // Variadic arguments grouped into an array may match the component type through
+                            // boxing, unboxing or widening (JLS 15.12.2.4), e.g. print(1, 2) with print(Integer...)
                             continue;
                         }
                     }
@@ -924,18 +945,24 @@ public class MethodResolutionLogic {
         final int numberOfArgs = argumentTypes.size();
         final ResolvedType lastArgType = numberOfArgs > 0 ? argumentTypes.get(numberOfArgs - 1) : null;
         final boolean isLastArgArray = lastArgType != null && lastArgType.isArray();
+        // A variadic method takes an array argument in the fixed arity form only if the array is assignable to its
+        // variadic parameter type; otherwise it is applicable only by variable arity invocation (JLS 15.12.2.4)
+        final boolean aTakesArrayInFixedArity = aVariadic
+                && aNumberOfParams == numberOfArgs
+                && isLastArgArray
+                && parameterTypesA.get(aNumberOfParams - 1).isAssignableBy(lastArgType);
+        final boolean bTakesArrayInFixedArity = bVariadic
+                && bNumberOfParams == numberOfArgs
+                && isLastArgArray
+                && parameterTypesB.get(bNumberOfParams - 1).isAssignableBy(lastArgType);
         int omittedArgs = 0;
         boolean isMethodAMoreSpecific = false;
         // If one method declaration has exactly the correct amount of parameters and is not variadic then it is always
         // preferred to a declaration that is variadic (and hence possibly also has a different amount of parameters).
-        if (!aVariadic
-                && aNumberOfParams == numberOfArgs
-                && (bVariadic && (bNumberOfParams != numberOfArgs || !isLastArgArray))) {
+        if (!aVariadic && aNumberOfParams == numberOfArgs && bVariadic && !bTakesArrayInFixedArity) {
             return true;
         }
-        if (!bVariadic
-                && bNumberOfParams == numberOfArgs
-                && (aVariadic && (aNumberOfParams != numberOfArgs || !isLastArgArray))) {
+        if (!bVariadic && bNumberOfParams == numberOfArgs && aVariadic && !aTakesArrayInFixedArity) {
             return false;
         }
         // If both methods are variadic but the calling method omits any varArgs, bump the omitted args to
@@ -1015,13 +1042,12 @@ public class MethodResolutionLogic {
             }
         }
         if (aVariadic && !bVariadic) {
-            // if the last argument is an array then m1 is more specific
-            return isLastArgArray;
+            // m1 is more specific only if it takes the array argument in the fixed arity form
+            return aTakesArrayInFixedArity;
         }
         if (!aVariadic && bVariadic) {
-            // if the last argument is an array and m1 is not variadic then
-            // it is not more specific
-            return !isLastArgArray;
+            // m1 is not more specific if m2 takes the array argument in the fixed arity form
+            return !bTakesArrayInFixedArity;
         }
         return isMethodAMoreSpecific;
     }
