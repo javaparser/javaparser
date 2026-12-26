@@ -21,14 +21,17 @@
 
 package com.github.javaparser.ast.validator;
 
+import static com.github.javaparser.ParseStart.COMPILATION_UNIT;
 import static com.github.javaparser.ParseStart.STATEMENT;
 import static com.github.javaparser.Providers.provider;
 import static com.github.javaparser.utils.TestUtils.assertNoProblems;
+import static com.github.javaparser.utils.TestUtils.assertProblems;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ParserConfiguration.LanguageLevel;
+import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.stmt.Statement;
 import org.junit.jupiter.api.Test;
 
@@ -42,5 +45,60 @@ class VarValidatorTest {
                 STATEMENT, provider("switch (shape) {\n" + "  case Circle(var radius) -> { } \n" + "}"));
 
         assertNoProblems(result);
+    }
+
+    @Test
+    void varLambdaParameterInFieldInitializer() {
+        ParseResult<CompilationUnit> result = javaParser.parse(
+                COMPILATION_UNIT,
+                provider(
+                        "class X {\n" + "  java.util.function.Function<Integer, Integer> f = (var x) -> x;\n" + "}\n"));
+
+        assertNoProblems(result);
+    }
+
+    @Test
+    void varLambdaParameterInMultiVariableDeclaration() {
+        ParseResult<Statement> result = javaParser.parse(
+                STATEMENT, provider("java.util.function.Function<Integer, Integer> f = (var x) -> x, g = null;"));
+
+        assertNoProblems(result);
+    }
+
+    @Test
+    void varNotAllowedInCatchParameterInsideInitializer() {
+        ParseResult<Statement> result =
+                javaParser.parse(STATEMENT, provider("Runnable r = () -> { try {} catch (var e) {} }, s = null;"));
+
+        assertProblems(result, "(line 1,col 36) \"var\" is not allowed here.");
+    }
+
+    @Test
+    void varNotAllowedInAnonymousClassMethodParameter() {
+        ParseResult<Statement> result =
+                javaParser.parse(STATEMENT, provider("Object o = new Object() { void m(var y) {} }, s = null;"));
+
+        assertProblems(result, "(line 1,col 34) \"var\" is not allowed here.");
+    }
+
+    @Test
+    void varLambdaParameterCannotHaveArrayBrackets() {
+        ParseResult<Statement> result = javaParser.parse(STATEMENT, provider("x((var a[]) -> a);"));
+
+        assertProblems(result, "(line 1,col 4) \"var\" cannot have extra array brackets.");
+    }
+
+    @Test
+    void varLambdaParameterCannotBeVarargs() {
+        ParseResult<Statement> result = javaParser.parse(STATEMENT, provider("x((var... a) -> a);"));
+
+        assertProblems(result, "(line 1,col 4) \"var\" is not allowed here.");
+    }
+
+    @Test
+    void varLambdaParameterCannotBeMixedWithDeclaredTypes() {
+        ParseResult<Statement> result = javaParser.parse(STATEMENT, provider("x((var a, String b) -> a);"));
+
+        assertProblems(result, "(line 1,col 4) \"var\" cannot be mixed with a declared type.");
     }
 }
