@@ -110,7 +110,9 @@ public class ReflectionClassDeclaration extends AbstractClassDeclaration
 
         ReflectionClassDeclaration that = (ReflectionClassDeclaration) o;
 
-        return clazz.getCanonicalName().equals(that.clazz.getCanonicalName());
+        // the class itself, not its canonical name: an anonymous or local class has none, and two declarations
+        // of the same class still have to compare equal
+        return clazz.equals(that.clazz);
     }
 
     @Override
