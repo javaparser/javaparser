@@ -100,7 +100,7 @@ public class Difference {
         this.node = node;
         this.diffElements = diffElements;
         this.originalElements = nodeText.getElements();
-        this.indentation = LexicalPreservingPrinter.findIndentation(node);
+        this.indentation = NodeTextProvider.findIndentation(node);
     }
 
     /*
@@ -384,7 +384,7 @@ public class Difference {
         for (DifferenceElement diffElement : diffElements) {
             if (diffElement.isAdded() && diffElement.isChild()) {
                 Node child = ((CsmChild) diffElement.getElement()).getChild();
-                LexicalPreservingPrinter.writeCommentOfChild(child, node, nodeText);
+                NodeTextProvider.writeCommentOfChild(child, node, nodeText);
             }
         }
     }
@@ -611,7 +611,7 @@ public class Difference {
                 if (originalIndex == 0 && removed.getChild().getParentNode().isPresent()) {
                     Node startingNodeForFindingIndentation = removed.getChild();
                     Node parentNode = removed.getChild().getParentNode().get();
-                    parentNodeText = LexicalPreservingPrinter.getOrCreateNodeText(parentNode);
+                    parentNodeText = NodeTextProvider.getOrCreateNodeText(parentNode);
                     // If we are trying to delete the first element of a node and that node is also the first element of
                     // the parent node, we need to look for the grandfather node which logically contains the
                     // indentation characters.
@@ -624,10 +624,10 @@ public class Difference {
                             && parentNode.getParentNode().isPresent()
                             && parentNodeText.getTextElement(0).equals(nodeText.getTextElement(originalIndex))) {
                         startingNodeForFindingIndentation = parentNode;
-                        parentNodeText = LexicalPreservingPrinter.getOrCreateNodeText(
+                        parentNodeText = NodeTextProvider.getOrCreateNodeText(
                                 parentNode.getParentNode().get());
                     }
-                    indentationTokens = LexicalPreservingPrinter.findIndentation(startingNodeForFindingIndentation);
+                    indentationTokens = NodeTextProvider.findIndentation(startingNodeForFindingIndentation);
                 }
                 nodeText.removeElement(originalIndex);
                 removeCommentAtTheEndOfTheLine(removed.getChild());
@@ -781,11 +781,11 @@ public class Difference {
             index++;
         }
         Node parent = container.getParentNode().orElse(null);
+        NodeText parentText = container.getParentNode().flatMap(NodeText::of).orElse(null);
         // The end of line is in this text, or there is no other text where the line could continue
-        if (index < elements.size() || parent == null || !LexicalPreservingPrinter.isAvailableOn(parent)) {
+        if (index < elements.size() || parentText == null) {
             return;
         }
-        NodeText parentText = LexicalPreservingPrinter.getOrCreateNodeText(parent);
         int containerIndex = parentText.tryToFindChild(container);
         if (containerIndex != NodeText.NOT_FOUND) {
             removeCommentAtTheEndOfTheLine(removedNode, parent, parentText, containerIndex + 1);

@@ -20,11 +20,13 @@
  */
 package com.github.javaparser.printer.lexicalpreservation;
 
+import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Node;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 /**
@@ -41,6 +43,28 @@ class NodeText {
     private final TextElementList elements;
 
     public static final int NOT_FOUND = -1;
+
+    /**
+     * The text of a node is stored in the data of the node. This is the key to set and retrieve it.
+     */
+    static final DataKey<NodeText> DATA_KEY = new DataKey<NodeText>() {
+
+        /**
+         * Returns a copy of the text, because the text of a node changes with that node only.
+         */
+        @Override
+        public NodeText copyForClone(NodeText value, UnaryOperator<Node> clones) {
+            return value.copyForClone(clones);
+        }
+    };
+
+    /**
+     * Returns the text of the given node, or nothing if the node has no text yet. The text is not created: see {@link
+     * NodeTextProvider#getOrCreateNodeText(Node)}.
+     */
+    static Optional<NodeText> of(Node node) {
+        return node.containsData(DATA_KEY) ? Optional.of(node.getData(DATA_KEY)) : Optional.empty();
+    }
 
     //
     // Constructors

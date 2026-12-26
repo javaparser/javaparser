@@ -38,7 +38,9 @@ public class ChildTextElement extends TextElement {
 
     @Override
     public String expand() {
-        return LexicalPreservingPrinter.print(child);
+        LexicalPreservingVisitor visitor = new LexicalPreservingVisitor();
+        accept(visitor);
+        return visitor.toString();
     }
 
     public Node getChild() {
@@ -56,7 +58,7 @@ public class ChildTextElement extends TextElement {
     }
 
     NodeText getNodeTextForWrappedNode() {
-        return LexicalPreservingPrinter.getOrCreateNodeText(child);
+        return NodeTextProvider.getOrCreateNodeText(child);
     }
 
     @Override

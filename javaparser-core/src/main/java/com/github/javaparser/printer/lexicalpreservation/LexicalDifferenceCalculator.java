@@ -174,17 +174,11 @@ class LexicalDifferenceCalculator {
     }
 
     /*
-     * Applies to the text of the node the difference made by the new value of one of its properties.
+     * Returns the difference made by the new value of a property of the node.
      */
-    void calculatePropertyChange(
-            NodeText nodeText, Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
-        if (nodeText == null) {
-            throw new NullPointerException();
-        }
-        List<DifferenceElement> differenceElements =
-                calculateDifference(observedNode, new PropertyChange(property, oldValue, newValue));
-        Difference difference = new Difference(differenceElements, nodeText, observedNode);
-        difference.apply();
+    List<DifferenceElement> calculatePropertyDifference(
+            Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
+        return calculateDifference(observedNode, new PropertyChange(property, oldValue, newValue));
     }
 
     /*
@@ -308,10 +302,10 @@ class LexicalDifferenceCalculator {
         CsmElement opening = list.getPreceeding();
         return opening instanceof CsmToken
                 && !((CsmToken) opening).isWhiteSpace()
-                && LexicalPreservingPrinter.isAvailableOn(node)
                 && Utils.valueIsNullOrEmpty(list.getProperty().getRawValue(node))
-                && LexicalPreservingPrinter.getOrCreateNodeText(node).getElements().stream()
-                        .anyMatch(opening::isCorrespondingElement);
+                && NodeText.of(node)
+                        .filter(text -> text.getElements().stream().anyMatch(opening::isCorrespondingElement))
+                        .isPresent();
     }
 
     /*

@@ -20,8 +20,6 @@
  */
 package com.github.javaparser.printer.lexicalpreservation;
 
-import static com.github.javaparser.GeneratedJavaParserConstants.*;
-import static com.github.javaparser.TokenTypes.eolTokenKind;
 import static com.github.javaparser.utils.Utils.assertNotNull;
 import static com.github.javaparser.utils.Utils.decapitalize;
 import static java.util.Comparator.comparing;
@@ -29,31 +27,23 @@ import static java.util.stream.Collectors.toList;
 
 import com.github.javaparser.JavaToken;
 import com.github.javaparser.Range;
-import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.DataKey;
-import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
-import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.comments.*;
 import com.github.javaparser.ast.nodeTypes.NodeWithVariables;
 import com.github.javaparser.ast.observer.AstObserver;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.observer.PropagatingAstObserver;
-import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.ast.visitor.TreeVisitor;
-import com.github.javaparser.printer.ConcreteSyntaxModel;
 import com.github.javaparser.printer.Printer;
-import com.github.javaparser.printer.concretesyntaxmodel.*;
-import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
 import com.github.javaparser.utils.LineSeparator;
 import com.github.javaparser.utils.Pair;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.*;
-import java.util.function.UnaryOperator;
 
 /**
  * The LexicalPreservingPrinter is responsible for maintaining the original formatting
@@ -89,16 +79,7 @@ public class LexicalPreservingPrinter {
     /**
      * The nodetext for a node is stored in the node's data field. This is the key to set and retrieve it.
      */
-    public static final DataKey<NodeText> NODE_TEXT_DATA = new DataKey<NodeText>() {
-
-        /**
-         * Returns a copy of the text, because the text of a node changes with that node only.
-         */
-        @Override
-        public NodeText copyForClone(NodeText value, UnaryOperator<Node> clones) {
-            return value.copyForClone(clones);
-        }
-    };
+    public static final DataKey<NodeText> NODE_TEXT_DATA = NodeText.DATA_KEY;
 
     private static final LexicalDifferenceCalculator LEXICAL_DIFFERENCE_CALCULATOR = new LexicalDifferenceCalculator();
 
@@ -178,11 +159,13 @@ public class LexicalPreservingPrinter {
                 Node tokenOwner = TokenOwnerDetector.findTokenOwner(oldNode);
                 // Check if we need to regenerate the token owner instead of just the parent
                 if (TokenOwnerDetector.needsRegeneration(observedNode, tokenOwner, oldNode)) {
-                    NodeText tokenOwnerText = getOrCreateNodeText(tokenOwner);
+                    NodeText tokenOwnerText = NodeTextProvider.getOrCreateNodeText(tokenOwner);
                     if (tokenOwnerText != null) {
                         // Regenerate the token owner's NodeText instead of the observed node
-                        LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(
-                                tokenOwnerText, tokenOwner, property, oldValue, newValue);
+                        List<DifferenceElement> differenceElements =
+                                LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyDifference(
+                                        tokenOwner, property, oldValue, newValue);
+                        new Difference(differenceElements, tokenOwnerText, tokenOwner).apply();
                         // Early exit - we've handled the change
                         return;
                     }
@@ -191,11 +174,13 @@ public class LexicalPreservingPrinter {
             if (property == ObservableProperty.COMMENT) {
                 changeComment(observedNode, (Comment) oldValue, (Comment) newValue);
             }
-            NodeText nodeText = getOrCreateNodeText(observedNode);
+            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(observedNode);
             if (nodeText == null) {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
-            LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+            List<DifferenceElement> differenceElements = LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyDifference(
+                    observedNode, property, oldValue, newValue);
+            new Difference(differenceElements, nodeText, observedNode).apply();
         }
 
         /*
@@ -239,7 +224,7 @@ public class LexicalPreservingPrinter {
             NodeText nodeText = textAround(node);
             // An orphan comment is in the text of the node that contains it
             if (comment.isOrphan()) {
-                nodeText = getOrCreateNodeText(node);
+                nodeText = NodeTextProvider.getOrCreateNodeText(node);
             }
             nodeText = CommentFinder.findTextOfComment(comment, nodeText);
             Pair<Integer, Integer> indexAndCount = CommentFinder.getIndexAndCountOfCommentTokens(comment, nodeText);
@@ -283,7 +268,7 @@ public class LexicalPreservingPrinter {
             if (!isAvailableOn(textOwner)) {
                 return;
             }
-            NodeText nodeText = getOrCreateNodeText(textOwner);
+            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(textOwner);
             if (commentedNode != null) {
                 nodeText = CommentFinder.findTextOfComment(comment, nodeText);
             }
@@ -293,8 +278,9 @@ public class LexicalPreservingPrinter {
             }
             int index = indexOfFirst(tokens, nodeText);
             // The text of an orphan comment starts with the comment, so its indentation is in the text of its container
-            List<TextElement> indentation =
-                    commentedNode == null ? findIndentation(comment) : indentationInFrontOf(index, nodeText);
+            List<TextElement> indentation = commentedNode == null
+                    ? NodeTextProvider.findIndentation(comment)
+                    : indentationInFrontOf(index, nodeText);
             // The copy has the range of the comment, so its tokens can be found again
             Comment newComment = comment.clone().setContent(newContent);
             CommentWriter.replace(nodeText, index, tokens.size(), newComment, indentation);
@@ -305,7 +291,7 @@ public class LexicalPreservingPrinter {
          * has no container.
          */
         private NodeText textAround(Node node) {
-            return getOrCreateNodeText(node.getParentNode().orElse(node));
+            return NodeTextProvider.getOrCreateNodeText(node.getParentNode().orElse(node));
         }
 
         /*
@@ -340,7 +326,7 @@ public class LexicalPreservingPrinter {
         @Override
         public void concreteListChange(
                 NodeList<?> changedList, ListChangeType type, int index, Node nodeAddedOrRemoved) {
-            NodeText nodeText = getOrCreateNodeText(changedList.getParentNodeForChildren());
+            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(changedList.getParentNodeForChildren());
             final List<DifferenceElement> differenceElements;
             if (type == AstObserver.ListChangeType.REMOVAL) {
                 differenceElements = LEXICAL_DIFFERENCE_CALCULATOR.calculateListRemovalDifference(
@@ -351,40 +337,17 @@ public class LexicalPreservingPrinter {
             } else {
                 throw new UnsupportedOperationException("Unknown change type: " + type);
             }
-            Difference difference =
-                    new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
-            difference.apply();
+            new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren()).apply();
         }
 
         @Override
         public void concreteListReplacement(NodeList<?> changedList, int index, Node oldValue, Node newValue) {
-            NodeText nodeText = getOrCreateNodeText(changedList.getParentNodeForChildren());
+            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(changedList.getParentNodeForChildren());
             List<DifferenceElement> differenceElements =
                     LEXICAL_DIFFERENCE_CALCULATOR.calculateListReplacementDifference(
                             findNodeListName(changedList), changedList, index, newValue);
-            Difference difference =
-                    new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
-            difference.apply();
+            new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren()).apply();
         }
-    }
-
-    /*
-     * Writes the comment of a node, if any, in front of that node in the text of its container, where the setup writes
-     * it too. Only the text of a compilation unit contains its own comment, because it has no container.
-     */
-    static void writeCommentOfChild(Node child, Node container, NodeText containerText) {
-        Comment comment = child.getComment().orElse(null);
-        int index = containerText.tryToFindChild(child);
-        if (comment == null || index == NodeText.NOT_FOUND) {
-            return;
-        }
-        List<TextElement> precedingElements = containerText.getElements().subList(0, index);
-        // The line of the node may start before the text of the container
-        List<TextElement> indentation = precedingElements.stream().anyMatch(TextElement::isNewline)
-                ? IndentationCalculator.computeFromPrecedingElements(precedingElements)
-                : findIndentation(container);
-        LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-        CommentWriter.insert(containerText, index, comment, indentation, lineSeparator);
     }
 
     /**
@@ -556,28 +519,6 @@ public class LexicalPreservingPrinter {
     }
 
     //
-    // Iterators
-    //
-    private static Iterator<TokenTextElement> tokensPreceeding(final Node node) {
-        if (!node.getParentNode().isPresent()) {
-            return new TextElementIteratorsFactory.EmptyIterator<>();
-        }
-        // There is the awfully painful case of the fake types involved in variable declarators and
-        // fields or variable declaration that are, of course, an exception...
-        NodeText parentNodeText = getOrCreateNodeText(node.getParentNode().get());
-        int index = parentNodeText.tryToFindChild(node);
-        if (index == NodeText.NOT_FOUND) {
-            if (node.getParentNode().get() instanceof VariableDeclarator) {
-                return tokensPreceeding(node.getParentNode().get());
-            }
-            return new TextElementIteratorsFactory.EmptyIterator<TokenTextElement>();
-        }
-        return new TextElementIteratorsFactory.CascadingIterator<>(
-                TextElementIteratorsFactory.partialReverseIterator(parentNodeText, index - 1),
-                () -> tokensPreceeding(node.getParentNode().get()));
-    }
-
-    //
     // Printing methods
     //
     /**
@@ -596,153 +537,6 @@ public class LexicalPreservingPrinter {
     public static String print(Node node) {
         Printer printer = new DefaultLexicalPreservingPrinter();
         return printer.print(node);
-    }
-
-    //
-    // Methods to handle transformations
-    //
-    // INVARIANT: this method must never call node.toString() on any node that may be LPP-registered.
-    // getOrCreateNodeText() pre-stores an empty NodeText before invoking this method. If toString()
-    // on an LPP-registered node is called here, LPP re-enters getOrCreateNodeText(), receives the
-    // empty NodeText, prints nothing, and the empty string ends up as the token content (issue #4781).
-    // Use node.get<Property>().asString() or ConcreteSyntaxModel.forClass() + interpret() instead.
-    private static void prettyPrintingTextNode(Node node, NodeText nodeText) {
-        if (node instanceof PrimitiveType) {
-            // Uses interpret() → ConcreteSyntaxModel → CsmAttribute → Primitive.asString()
-            // to avoid calling PrimitiveType.toString() (see invariant above and issue #4781).
-            interpret(node, ConcreteSyntaxModel.forClass(node.getClass()), nodeText);
-            return;
-        }
-        if (node instanceof MarkdownComment) {
-            nodeText.addToken(SINGLE_LINE_COMMENT, ((MarkdownComment) node).getContent());
-            return;
-        }
-        if (node instanceof TraditionalJavadocComment) {
-            Comment comment = (TraditionalJavadocComment) node;
-            nodeText.addToken(
-                    JAVADOC_COMMENT,
-                    comment.getHeader() + ((TraditionalJavadocComment) node).getContent() + comment.getFooter());
-            return;
-        }
-        if (node instanceof BlockComment) {
-            Comment comment = (BlockComment) node;
-            nodeText.addToken(
-                    MULTI_LINE_COMMENT, comment.getHeader() + ((BlockComment) node).getContent() + comment.getFooter());
-            return;
-        }
-        if (node instanceof LineComment) {
-            Comment comment = (LineComment) node;
-            nodeText.addToken(SINGLE_LINE_COMMENT, comment.getHeader() + comment.getContent());
-            return;
-        }
-        if (node instanceof Modifier) {
-            Modifier modifier = (Modifier) node;
-            nodeText.addToken(
-                    LexicalDifferenceCalculator.toToken(modifier),
-                    modifier.getKeyword().asString());
-            return;
-        }
-        interpret(node, ConcreteSyntaxModel.forClass(node.getClass()), nodeText);
-    }
-
-    /**
-     * TODO: Process CsmIndent and CsmUnindent before reaching this point
-     */
-    private static NodeText interpret(Node node, CsmElement csm, NodeText nodeText) {
-        LexicalDifferenceCalculator.CalculatedSyntaxModel calculatedSyntaxModel =
-                new LexicalDifferenceCalculator().calculatedSyntaxModelForNode(csm, node);
-        List<TextElement> initialIndentation = findIndentation(node);
-        IndentationContext indentationContext = new IndentationContext(initialIndentation);
-        boolean pendingIndentation = false;
-        // A compilation unit has no container, so its comment is written in its own text
-        if (node instanceof CompilationUnit) {
-            node.getComment().ifPresent(comment -> {
-                LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-                calculatedSyntaxModel.elements.add(
-                        0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
-                calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
-            });
-        }
-        List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
-        for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {
-            CsmElement element = elements.get(elementIndex);
-            if (element instanceof CsmIndent) {
-                if (elements.size() > elementIndex + 1 && !(elements.get(elementIndex + 1) instanceof CsmUnindent)) {
-                    indentationContext.increase();
-                }
-            } else if (element instanceof CsmUnindent) {
-                indentationContext.decrease();
-            }
-            if (pendingIndentation && !(element instanceof CsmToken && ((CsmToken) element).isNewLine())) {
-                indentationContext.getCurrent().forEach(nodeText::addElement);
-            }
-            pendingIndentation = false;
-            if (element instanceof LexicalDifferenceCalculator.CsmChild) {
-                Node child = ((CsmChild) element).getChild();
-                nodeText.addChild(child);
-                writeCommentOfChild(child, node, nodeText);
-            } else if (element instanceof CsmToken) {
-                CsmToken csmToken = (CsmToken) element;
-                nodeText.addToken(csmToken.getTokenType(), csmToken.getContent());
-                if (csmToken.isNewLine()) {
-                    pendingIndentation = true;
-                }
-            } else {
-                // Indentation should probably be dealt with before because an indentation has effects also on the
-                // following lines
-                if (!(element instanceof CsmIndent) && !(element instanceof CsmUnindent)) {
-                    throw new UnsupportedOperationException(
-                            "Unknown element type: " + element.getClass().getSimpleName());
-                }
-            }
-        }
-        return nodeText;
-    }
-
-    // Visible for testing
-    static NodeText getOrCreateNodeText(Node node) {
-        if (!node.containsData(NODE_TEXT_DATA)) {
-            // The NodeText is created empty and stored BEFORE prettyPrintingTextNode() fills it.
-            // Reason: interpret() calls findIndentation() → tokensPreceeding() →
-            // partialReverseIterator(), which traverses the parent's NodeText backwards and may
-            // encounter a ChildTextElement pointing to this very node. At that point,
-            // getOrCreateNodeText() is called again for the same node. Because the empty NodeText
-            // is already registered, containsData(NODE_TEXT_DATA) is true and this second call
-            // returns immediately, breaking the recursion. The empty NodeText acts as a sentinel:
-            // the reverse iterator produces no tokens for this node, which is the correct
-            // answer ("no preceding content yet") and lets the indentation calculation proceed.
-            //
-            // IMPORTANT INVARIANT: prettyPrintingTextNode() MUST NOT call node.toString() on
-            // any LPP-registered node. When LPP is configured as the default printer
-            // (issue #1821), toString() re-invokes LexicalPreservingPrinter.print(), which calls
-            // getOrCreateNodeText() again. At that point the pre-stored NodeText is still empty,
-            // so toString() returns "", producing incorrect output (issue #4781).
-            // Always use node.get<Property>().asString() or ConcreteSyntaxModel-based generation.
-            NodeText nodeText = new NodeText();
-            node.setData(NODE_TEXT_DATA, nodeText);
-            prettyPrintingTextNode(node, nodeText);
-        }
-        return node.getData(NODE_TEXT_DATA);
-    }
-
-    // Visible for testing
-    static List<TextElement> findIndentation(Node node) {
-        List<TextElement> followingNewlines = new LinkedList<>();
-        Iterator<TokenTextElement> it = tokensPreceeding(node);
-        while (it.hasNext()) {
-            TokenTextElement tte = it.next();
-            if (tte.getTokenKind() == SINGLE_LINE_COMMENT || tte.isNewline()) {
-                break;
-            }
-            followingNewlines.add(tte);
-        }
-        Collections.reverse(followingNewlines);
-        for (int i = 0; i < followingNewlines.size(); i++) {
-            if (!followingNewlines.get(i).isSpaceOrTab()) {
-                return followingNewlines.subList(0, i);
-            }
-        }
-        return followingNewlines;
     }
 
     //
