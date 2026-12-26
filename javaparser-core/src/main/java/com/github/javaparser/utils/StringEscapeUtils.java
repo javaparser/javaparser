@@ -39,6 +39,8 @@ public final class StringEscapeUtils {
      * <p>Escapes the characters in a {@code String} using Java String rules.</p>
      * <p>
      * <p>Deals correctly with quotes and control-chars (tab, backslash, cr, ff, etc.) </p>
+     * <p>Unpaired UTF-16 surrogates are written as <code>&#92;uXXXX</code> escapes.
+     * Valid surrogate pairs are preserved.</p>
      * <p>
      * <p>So a tab becomes the characters {@code '\\'} and
      * {@code 't'}.</p>
@@ -95,7 +97,9 @@ public final class StringEscapeUtils {
             new String[][] {{"\b", "\\b"}, {"\n", "\\n"}, {"\t", "\\t"}, {"\f", "\\f"}, {"\r", "\\r"}});
 
     private static final CharSequenceTranslator ESCAPE_JAVA = new AggregateTranslator(
-            new LookupTranslator(new String[][] {{"\"", "\\\""}, {"\\", "\\\\"}}), JAVA_CTRL_CHARS_ESCAPE);
+            new LookupTranslator(new String[][] {{"\"", "\\\""}, {"\\", "\\\\"}}),
+            JAVA_CTRL_CHARS_ESCAPE,
+            new UnpairedSurrogateEscaper());
 
     private static final CharSequenceTranslator ESCAPE_JAVA_CHAR =
             new AggregateTranslator(new LookupTranslator(new String[][] {{"'", "\\'"}}), ESCAPE_JAVA);
@@ -311,6 +315,24 @@ public final class StringEscapeUtils {
                 }
             }
             return 0;
+        }
+    }
+
+    /**
+     * A character literal represents one UTF-16 code unit (JLS §3.10.4), which may be an
+     * isolated surrogate. Using {@link Character#codePointAt(CharSequence, int)} lets us
+     * distinguish it from a valid pair, which must remain unescaped in a string literal.
+     */
+    private static class UnpairedSurrogateEscaper extends CharSequenceTranslator {
+
+        @Override
+        protected int translate(final CharSequence input, final int index, final Writer out) throws IOException {
+            final int codePoint = Character.codePointAt(input, index);
+            if (codePoint < Character.MIN_SURROGATE || codePoint > Character.MAX_SURROGATE) {
+                return 0;
+            }
+            out.write(String.format("\\u%04X", codePoint));
+            return 1;
         }
     }
 
