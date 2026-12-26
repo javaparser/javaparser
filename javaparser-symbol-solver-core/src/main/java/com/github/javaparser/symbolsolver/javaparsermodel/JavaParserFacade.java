@@ -54,6 +54,7 @@ import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParse
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import com.github.javaparser.utils.Log;
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -69,7 +70,9 @@ public class JavaParserFacade {
     private static final DataKey<ResolvedType> TYPE_WITH_LAMBDAS_RESOLVED = new DataKey<ResolvedType>() {};
     private static final DataKey<ResolvedType> TYPE_WITHOUT_LAMBDAS_RESOLVED = new DataKey<ResolvedType>() {};
 
-    private static final Map<TypeSolver, JavaParserFacade> instances = new WeakHashMap<>();
+    // Weak values are required: a JavaParserFacade strongly references its TypeSolver, so a
+    // strong value in this WeakHashMap would keep the key alive and defeat the weak key.
+    private static final Map<TypeSolver, WeakReference<JavaParserFacade>> instances = new WeakHashMap<>();
 
     private static final String JAVA_LANG_STRING = String.class.getCanonicalName();
 
@@ -84,7 +87,14 @@ public class JavaParserFacade {
      * @see <a href="https://github.com/javaparser/javaparser/issues/2671">https://github.com/javaparser/javaparser/issues/2671</a>
      */
     public static synchronized JavaParserFacade get(TypeSolver typeSolver) {
-        return instances.computeIfAbsent(typeSolver.getRoot(), JavaParserFacade::new);
+        TypeSolver rootTypeSolver = typeSolver.getRoot();
+        WeakReference<JavaParserFacade> facadeReference = instances.get(rootTypeSolver);
+        JavaParserFacade facade = facadeReference == null ? null : facadeReference.get();
+        if (facade == null) {
+            facade = new JavaParserFacade(rootTypeSolver);
+            instances.put(rootTypeSolver, new WeakReference<>(facade));
+        }
+        return facade;
     }
 
     /**
