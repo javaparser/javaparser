@@ -29,6 +29,7 @@ import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.ResolvedWildcard;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -55,6 +56,8 @@ public class InferenceVariableType implements ResolvedType {
 
     private TypeSolver typeSolver;
 
+    private final Function<Set<ResolvedType>, ResolvedType> leastUpperBound;
+
     public void registerEquivalentType(ResolvedType type) {
         this.equivalentTypes.add(type);
     }
@@ -75,8 +78,14 @@ public class InferenceVariableType implements ResolvedType {
     private Set<ResolvedType> superTypes = new HashSet<>();
 
     public InferenceVariableType(int id, TypeSolver typeSolver) {
+        this(id, typeSolver, null);
+    }
+
+    public InferenceVariableType(
+            int id, TypeSolver typeSolver, Function<Set<ResolvedType>, ResolvedType> leastUpperBound) {
         this.id = id;
         this.typeSolver = typeSolver;
+        this.leastUpperBound = leastUpperBound;
     }
 
     @Override
@@ -115,14 +124,30 @@ public class InferenceVariableType implements ResolvedType {
             }
             return new ResolvedTypeVariable(correspondingTp);
         }
-        if (concreteEquivalent.size() == 1) {
-            return concreteEquivalent.iterator().next();
+        Set<ResolvedType> nonNullConcrete =
+                concreteEquivalent.stream().filter(t -> !t.isNull()).collect(Collectors.toSet());
+        if (nonNullConcrete.isEmpty()) {
+            return new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
+        }
+        if (nonNullConcrete.size() == 1) {
+            return nonNullConcrete.iterator().next();
         }
         Set<ResolvedType> notTypeVariables = equivalentTypes.stream()
-                .filter(t -> !t.isTypeVariable() && !hasInferenceVariables(t))
+                .filter(t -> !t.isTypeVariable() && !hasInferenceVariables(t) && !t.isNull())
                 .collect(Collectors.toSet());
         if (notTypeVariables.size() == 1) {
             return notTypeVariables.iterator().next();
+        }
+        Set<ResolvedType> concreteForLub =
+                nonNullConcrete.stream().filter(t -> !hasInferenceVariables(t)).collect(Collectors.toSet());
+        if (concreteForLub.size() == 1) {
+            return concreteForLub.iterator().next();
+        }
+        if (leastUpperBound != null && concreteForLub.size() > 1) {
+            ResolvedType lub = leastUpperBound.apply(concreteForLub);
+            if (lub != null) {
+                return lub;
+            }
         }
         if (notTypeVariables.size() == 0 && !superTypes.isEmpty()) {
             if (superTypes.size() == 1) {
