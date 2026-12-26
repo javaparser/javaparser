@@ -1528,4 +1528,27 @@ class ReflectionClassDeclarationTest extends AbstractSymbolResolutionTest {
             }
         }
     }
+
+    @Test
+    void twoDeclarationsOfTheSameAnonymousClassAreEqual() {
+        // an anonymous class has no canonical name, so comparing those used to throw
+        Class<?> type = new Object() {}.getClass();
+        ReflectionTypeSolver typeSolver = new ReflectionTypeSolver();
+
+        ReflectionClassDeclaration first = new ReflectionClassDeclaration(type, typeSolver);
+        ReflectionClassDeclaration second = new ReflectionClassDeclaration(type, typeSolver);
+
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+    }
+
+    @Test
+    void declarationsOfDifferentClassesAreNotEqual() {
+        ReflectionTypeSolver typeSolver = new ReflectionTypeSolver();
+
+        ReflectionClassDeclaration first = new ReflectionClassDeclaration(String.class, typeSolver);
+        ReflectionClassDeclaration second = new ReflectionClassDeclaration(Integer.class, typeSolver);
+
+        assertNotEquals(first, second);
+    }
 }
