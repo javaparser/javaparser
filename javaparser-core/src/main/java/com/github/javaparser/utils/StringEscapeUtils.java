@@ -324,6 +324,7 @@ public final class StringEscapeUtils {
      * distinguish it from a valid pair, which must remain unescaped in a string literal.
      */
     private static class UnpairedSurrogateEscaper extends CharSequenceTranslator {
+
         @Override
         protected int translate(final CharSequence input, final int index, final Writer out) throws IOException {
             final int codePoint = Character.codePointAt(input, index);
