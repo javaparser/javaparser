@@ -189,90 +189,83 @@ public class LexicalPreservingPrinter {
                 }
             }
             if (property == ObservableProperty.COMMENT) {
-                Optional<Node> parentNode = observedNode.getParentNode();
-                NodeText nodeText = parentNode
-                        .map(parent -> getOrCreateNodeText(parentNode.get()))
-                        .orElseGet(() -> getOrCreateNodeText(observedNode));
-                if (oldValue == null) {
-                    // this case corresponds to the addition of a comment
-                    // Find the position of the comment node and put in front of it the [...]
-                    int index = parentNode.isPresent() ? nodeText.findChild(observedNode) : 0;
-                    /* Add the same indentation to the comment as the previous node
-                     * for example if we want to add a comment on the body of the method declaration :
-                     * Actual code
-                     * {@code
-                     * public class Foo {
-                     *   void visit(final UnknownType n, final Void arg)
-                     *   {
-                     *   }
-                     * }
-                     * }
-                     * Expected result
-                     * {@code
-                     * public class Foo {
-                     *   void visit(final UnknownType n, final Void arg)
-                     *   //added comment <-- we should insert indentation before the comment
-                     *   {
-                     *   }
-                     * }
-                     * }
-                     */
-                    insertComment(
-                            nodeText,
-                            index,
-                            (Comment) newValue,
-                            IndentationCalculator.computeFromPrecedingElements(
-                                    nodeText.getElements().subList(0, index)),
-                            observedNode.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
-                } else if (newValue == null) {
-                    // this case corresponds to a deletion of a comment
-                    if (oldValue instanceof Comment) {
-                        if (((Comment) oldValue).isOrphan()) {
-                            nodeText = getOrCreateNodeText(observedNode);
-                        }
-                        nodeText = CommentFinder.findTextOfComment((Comment) oldValue, nodeText);
-                        Pair<Integer, Integer> indexAndCount =
-                                CommentFinder.getIndexAndCountOfCommentTokens((Comment) oldValue, nodeText);
-                        int index = indexAndCount.a;
-                        for (int i = 0; i < indexAndCount.b; i++) {
-                            nodeText.removeElement(index);
-                        }
-                        if (isCompleteLine(nodeText.getElements(), index)) {
-                            removeAllExtraCharacters(nodeText.getElements(), index);
-                        } else {
-                            removeAllExtraCharactersStartingFrom(
-                                    nodeText.getElements().listIterator(index));
-                        }
-                    } else {
-                        throw new UnsupportedOperationException("Trying to remove something that is not a comment!");
-                    }
-                } else {
-                    // this is a replacement of a comment
-                    nodeText = CommentFinder.findTextOfComment((Comment) oldValue, nodeText);
-                    List<TokenTextElement> matchingTokens =
-                            CommentFinder.findTokenTextElementForComment((Comment) oldValue, nodeText);
-                    if ((oldValue instanceof MarkdownComment && matchingTokens.isEmpty())
-                            || (!(oldValue instanceof MarkdownComment) && matchingTokens.size() != 1)) {
-                        throw new IllegalStateException("The matching comment to be replaced could not be found");
-                    }
-                    // A line comment would swallow the code that follows on the line, so it is written like
-                    // an added one: in front of the node, with an end of line
-                    Comment newComment = (Comment) newValue;
-                    if ((newComment.isLineComment() || newComment.isMarkdownComment())
-                            && isFollowedByCode(matchingTokens, nodeText)) {
-                        concretePropertyChange(observedNode, property, oldValue, null);
-                        concretePropertyChange(observedNode, property, null, newValue);
-                        return;
-                    }
-                    replaceCommentTokens(
-                            nodeText, matchingTokens, newComment, indentationInFrontOf(matchingTokens, nodeText));
-                }
+                changeComment(observedNode, (Comment) oldValue, (Comment) newValue);
             }
             NodeText nodeText = getOrCreateNodeText(observedNode);
             if (nodeText == null) {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
             LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+        }
+
+        /*
+         * Writes the change of the comment of a node: an addition when there is no old comment, a removal when there is
+         * no new one, a replacement otherwise.
+         */
+        private void changeComment(Node node, Comment oldComment, Comment newComment) {
+            if (oldComment == null) {
+                addComment(node, newComment);
+            } else if (newComment == null) {
+                removeComment(node, oldComment);
+            } else {
+                replaceComment(node, oldComment, newComment);
+            }
+        }
+
+        /*
+         * Writes a comment on its own line in front of the node, with the indentation of the node. For example, a
+         * comment added to the body of a method:
+         *   void visit(final UnknownType n, final Void arg)
+         *   //added comment
+         *   {
+         *   }
+         */
+        private void addComment(Node node, Comment comment) {
+            NodeText nodeText = textAround(node);
+            // A node without container has its comment at the beginning of its own text
+            int index = node.getParentNode().isPresent() ? nodeText.findChild(node) : 0;
+            CommentWriter.insert(
+                    nodeText,
+                    index,
+                    comment,
+                    indentationInFrontOf(index, nodeText),
+                    node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
+        }
+
+        /*
+         * Removes a comment of a node, or an orphan comment that the node contains.
+         */
+        private void removeComment(Node node, Comment comment) {
+            NodeText nodeText = textAround(node);
+            // An orphan comment is in the text of the node that contains it
+            if (comment.isOrphan()) {
+                nodeText = getOrCreateNodeText(node);
+            }
+            nodeText = CommentFinder.findTextOfComment(comment, nodeText);
+            Pair<Integer, Integer> indexAndCount = CommentFinder.getIndexAndCountOfCommentTokens(comment, nodeText);
+            CommentWriter.remove(nodeText, indexAndCount.a, indexAndCount.b);
+        }
+
+        /*
+         * Writes a comment in place of the old one.
+         */
+        private void replaceComment(Node node, Comment oldComment, Comment newComment) {
+            NodeText nodeText = CommentFinder.findTextOfComment(oldComment, textAround(node));
+            List<TokenTextElement> oldTokens = CommentFinder.findTokenTextElementForComment(oldComment, nodeText);
+            // Only a Markdown comment may have several tokens
+            if (oldTokens.isEmpty() || (oldTokens.size() > 1 && !oldComment.isMarkdownComment())) {
+                throw new IllegalStateException("The matching comment to be replaced could not be found");
+            }
+            int index = indexOfFirst(oldTokens, nodeText);
+            // A line comment would swallow the code that follows on the line, so it is written like an added one: in
+            // front of the node, with an end of line
+            if ((newComment.isLineComment() || newComment.isMarkdownComment())
+                    && isFollowedByCode(index + oldTokens.size(), nodeText)) {
+                removeComment(node, oldComment);
+                addComment(node, newComment);
+                return;
+            }
+            CommentWriter.replace(nodeText, index, oldTokens.size(), newComment, indentationInFrontOf(index, nodeText));
         }
 
         /*
@@ -298,39 +291,21 @@ public class LexicalPreservingPrinter {
             if (tokens.isEmpty()) {
                 return;
             }
+            int index = indexOfFirst(tokens, nodeText);
             // The text of an orphan comment starts with the comment, so its indentation is in the text of its container
             List<TextElement> indentation =
-                    commentedNode == null ? findIndentation(comment) : indentationInFrontOf(tokens, nodeText);
+                    commentedNode == null ? findIndentation(comment) : indentationInFrontOf(index, nodeText);
             // The copy has the range of the comment, so its tokens can be found again
-            replaceCommentTokens(nodeText, tokens, comment.clone().setContent(newContent), indentation);
+            Comment newComment = comment.clone().setContent(newContent);
+            CommentWriter.replace(nodeText, index, tokens.size(), newComment, indentation);
         }
 
         /*
-         * Returns the indentation of the line on which the given tokens of a comment start.
+         * Returns the text where the comment of a node is expected: the one of its container, or its own text when it
+         * has no container.
          */
-        private List<TextElement> indentationInFrontOf(List<TokenTextElement> commentTokens, NodeText nodeText) {
-            return IndentationCalculator.computeFromPrecedingElements(
-                    nodeText.getElements().subList(0, indexOfFirst(commentTokens, nodeText)));
-        }
-
-        /*
-         * Replaces the tokens of a comment with those of a new comment, on a line that has the given indentation.
-         */
-        private void replaceCommentTokens(
-                NodeText nodeText,
-                List<TokenTextElement> oldTokens,
-                Comment newComment,
-                List<TextElement> indentation) {
-            int index = indexOfFirst(oldTokens, nodeText);
-            // Created before the old tokens are removed, to keep the text unchanged when the new content is rejected
-            List<TokenTextElement> newTokens = makeCommentTokens(newComment, indentationText(indentation));
-            // A MarkdownComment has several tokens
-            for (int i = 0; i < oldTokens.size(); i++) {
-                nodeText.removeElement(index);
-            }
-            for (TokenTextElement newToken : newTokens) {
-                nodeText.addElement(index++, newToken);
-            }
+        private NodeText textAround(Node node) {
+            return getOrCreateNodeText(node.getParentNode().orElse(node));
         }
 
         /*
@@ -343,234 +318,23 @@ public class LexicalPreservingPrinter {
         }
 
         /*
-         * Returns true if the line continues after the given tokens of a comment with something other than spaces or
-         * tabs.
+         * Returns the indentation of the line of the given index.
          */
-        private boolean isFollowedByCode(List<TokenTextElement> commentTokens, NodeText nodeText) {
-            int end = indexOfFirst(commentTokens, nodeText) + commentTokens.size();
+        private List<TextElement> indentationInFrontOf(int index, NodeText nodeText) {
+            return IndentationCalculator.computeFromPrecedingElements(
+                    nodeText.getElements().subList(0, index));
+        }
+
+        /*
+         * Returns true if the line continues from the given index with something other than spaces or tabs.
+         */
+        private boolean isFollowedByCode(int index, NodeText nodeText) {
             return nodeText.getElements().stream()
-                    .skip(end)
+                    .skip(index)
                     .filter(element -> !element.isSpaceOrTab())
                     .findFirst()
                     .filter(element -> !element.isNewline())
                     .isPresent();
-        }
-
-        private boolean isCompleteLine(List<TextElement> elements, int index) {
-            if (index <= 0 || index >= elements.size()) return false;
-            boolean isCompleteLine = true;
-            ListIterator<TextElement> iterator = elements.listIterator(index);
-            // verify if elements after the index are only spaces or tabs
-            while (iterator.hasNext()) {
-                TextElement textElement = iterator.next();
-                if (textElement.isNewline()) break;
-                if (textElement.isSpaceOrTab()) continue;
-                isCompleteLine = false;
-                break;
-            }
-            // verify if elements before the index are only spaces or tabs
-            iterator = elements.listIterator(index);
-            while (iterator.hasPrevious() && isCompleteLine) {
-                TextElement textElement = iterator.previous();
-                if (textElement.isNewline()) break;
-                if (textElement.isSpaceOrTab()) continue;
-                isCompleteLine = false;
-            }
-            return isCompleteLine;
-        }
-
-        private void removeAllExtraCharacters(List<TextElement> elements, int index) {
-            if (index < 0 || index >= elements.size()) return;
-            removeAllExtraCharactersStartingFrom(elements.listIterator(index));
-            removeAllExtraCharactersBeforePosition(elements.listIterator(index));
-        }
-
-        /*
-         * Removes all spaces,tabs characters before this position
-         */
-        private void removeAllExtraCharactersBeforePosition(ListIterator<TextElement> iterator) {
-            while (iterator.hasPrevious()) {
-                TextElement textElement = iterator.previous();
-                if (textElement.isSpaceOrTab()) {
-                    iterator.remove();
-                    continue;
-                }
-                break;
-            }
-        }
-
-        /*
-         * Removes all spaces,tabs or new line characters starting from this position
-         */
-        private void removeAllExtraCharactersStartingFrom(ListIterator<TextElement> iterator) {
-            while (iterator.hasNext()) {
-                TextElement textElement = iterator.next();
-                if (textElement.isSpaceOrTab()) {
-                    iterator.remove();
-                    continue;
-                }
-                if (textElement.isNewline()) {
-                    iterator.remove();
-                }
-                break;
-            }
-        }
-
-        /**
-         * Comments must be converted to TokenTextElements that the LPP can work with. For the other comments this is
-         * simple since there is a TokenType corresponding to them. A TokenTextElement can just be created from the
-         * header, footer, and content of the comment. This is not the case for MarkdownComments, however, since a
-         * MarkdownComment is made up of a sequence of whitespace and line comment tokens. This sequence is therefore
-         * manually reconstructed from the comment content.
-         */
-        private List<TokenTextElement> convertMarkdownCommentContentToTokens(MarkdownComment comment) {
-            ArrayList<TokenTextElement> tokens = new ArrayList<>();
-            String content = comment.getContent();
-            for (int i = 0; i < content.length(); i++) {
-                if (content.charAt(i) == '/') {
-                    int commentStart = i;
-                    while (i < content.length() - 1) {
-                        if (content.charAt(i + 1) == '\n' || content.charAt(i + 1) == '\r') {
-                            break;
-                        }
-                        i++;
-                    }
-                    tokens.add(new TokenTextElement(SINGLE_LINE_COMMENT, content.substring(commentStart, i + 1)));
-                } else if (content.charAt(i) == '\r') {
-                    if (i < content.length() - 1 && content.charAt(i + 1) == '\n') {
-                        tokens.add(new TokenTextElement(SPACE, "\r\n"));
-                        i++;
-                    } else {
-                        tokens.add(new TokenTextElement(SPACE, "\r"));
-                    }
-                } else if (Character.isWhitespace(content.charAt(i))) {
-                    tokens.add(new TokenTextElement(SPACE, Character.toString(content.charAt(i))));
-                } else {
-                    throw new IllegalArgumentException("Expected Markdown comment content format, but got " + comment);
-                }
-            }
-            return tokens;
-        }
-
-        /*
-         * The text of the given indentation elements.
-         */
-        private String indentationText(List<TextElement> indentation) {
-            StringBuilder sb = new StringBuilder();
-            for (TextElement element : indentation) {
-                sb.append(element.expand());
-            }
-            return sb.toString();
-        }
-
-        /*
-         * The following lines of a Javadoc built in code have no indentation, unlike those of a parsed one. Like the
-         * pretty printer, give every following line that is not blank the indentation of the commented node, followed
-         * by the space that aligns its leading asterisk under the first asterisk of the header.
-         */
-        private String indentFollowingJavadocLines(String text, String indentation) {
-            return text.replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation + " ");
-        }
-
-        /*
-         * Inserts a comment at the given index, followed by an end of line and by the given indentation, which is the
-         * one of the current line.
-         */
-        private void insertComment(
-                NodeText nodeText,
-                int index,
-                Comment comment,
-                List<TextElement> existingIndent,
-                LineSeparator lineSeparator) {
-            // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
-            for (TokenTextElement element : makeCommentTokens(comment, indentationText(existingIndent))) {
-                nodeText.addElement(index++, element);
-            }
-            // Insert EOL
-            nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
-            // Restore the indentation for the node that follows
-            for (TextElement indentElement : existingIndent) {
-                if (indentElement instanceof TokenTextElement) {
-                    TokenTextElement tokenElement = (TokenTextElement) indentElement;
-                    nodeText.addElement(
-                            index++, new TokenTextElement(tokenElement.getTokenKind(), tokenElement.getText()));
-                }
-            }
-        }
-
-        /*
-         * The tokens of a comment set on a node whose line starts with the given indentation.
-         */
-        private List<TokenTextElement> makeCommentTokens(Comment newComment, String indentation) {
-            List<TokenTextElement> tokens = new ArrayList<>();
-            // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is made of line comment tokens
-            if (newComment.isTraditionalJavadocComment()) {
-                TokenTextElement t = new TokenTextElement(
-                        JAVADOC_COMMENT,
-                        indentFollowingJavadocLines(
-                                newComment.getHeader() + newComment.getContent() + newComment.getFooter(),
-                                indentation));
-                tokens.add(t);
-            } else if (newComment.isLineComment()) {
-                TokenTextElement t =
-                        new TokenTextElement(SINGLE_LINE_COMMENT, newComment.getHeader() + newComment.getContent());
-                tokens.add(t);
-            } else if (newComment.isBlockComment()) {
-                TokenTextElement t = new TokenTextElement(
-                        MULTI_LINE_COMMENT, newComment.getHeader() + newComment.getContent() + newComment.getFooter());
-                tokens.add(t);
-            } else if (newComment.isMarkdownComment()) {
-                tokens.addAll(convertMarkdownCommentContentToTokens(newComment.asMarkdownComment()));
-            } else {
-                throw new UnsupportedOperationException(
-                        "Unknown type of comment: " + newComment.getClass().getSimpleName());
-            }
-            // The tokens have the range of the comment, if any, because a comment is searched by its range
-            Range range = newComment.getRange().orElse(null);
-            return tokens.stream()
-                    .map(t -> new TokenTextElement(new JavaToken(range, t.getTokenKind(), t.getText(), null, null)))
-                    .collect(toList());
-        }
-
-        /**
-         * This method inserts new space tokens at the given {@code index}. If a new
-         * comment is added to the token list at the position following {@code index},
-         * the new comment and the node will have the same indent.
-         *
-         * @param nodeText The text of the node
-         * @param index    The position at which the analysis should start
-         */
-        private void fixIndentOfAddedNode(NodeText nodeText, int index) {
-            if (index <= 0) {
-                return;
-            }
-            // finds the existing indentation
-            List<TextElement> existingIndent = IndentationCalculator.computeFromPrecedingElements(
-                    nodeText.getElements().subList(0, index + 1));
-            if (existingIndent.isEmpty()) {
-                return;
-            }
-            // Find the last newline before index
-            int lastNewlineIndex = -1;
-            for (int i = index; i >= 0; i--) {
-                if (nodeText.getTextElement(i).isNewline()) {
-                    lastNewlineIndex = i;
-                    break;
-                }
-            }
-            // If there is no newline or if the newline is just before the index, do nothing.
-            if (lastNewlineIndex == -1 || lastNewlineIndex == index - 1) {
-                return;
-            }
-            // Apply the computed indentation
-            // The indentation elements are inserted at the given index.
-            for (TextElement indentElement : existingIndent) {
-                if (indentElement instanceof TokenTextElement) {
-                    TokenTextElement tokenElement = (TokenTextElement) indentElement;
-                    nodeText.addElement(
-                            index, new TokenTextElement(tokenElement.getTokenKind(), tokenElement.getText()));
-                }
-            }
         }
 
         @Override
@@ -620,7 +384,7 @@ public class LexicalPreservingPrinter {
                 ? IndentationCalculator.computeFromPrecedingElements(precedingElements)
                 : findIndentation(container);
         LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-        getOrCreateObserver().insertComment(containerText, index, comment, indentation, lineSeparator);
+        CommentWriter.insert(containerText, index, comment, indentation, lineSeparator);
     }
 
     /**
