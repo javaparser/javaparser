@@ -255,11 +255,17 @@ public class LexicalPreservingPrinter {
                             || (!(oldValue instanceof MarkdownComment) && matchingTokens.size() != 1)) {
                         throw new IllegalStateException("The matching comment to be replaced could not be found");
                     }
+                    // A line comment would swallow the code that follows on the line, so it is written like
+                    // an added one: in front of the node, with an end of line
+                    Comment newComment = (Comment) newValue;
+                    if ((newComment.isLineComment() || newComment.isMarkdownComment())
+                            && isFollowedByCode(matchingTokens, nodeText)) {
+                        concretePropertyChange(observedNode, property, oldValue, null);
+                        concretePropertyChange(observedNode, property, null, newValue);
+                        return;
+                    }
                     replaceCommentTokens(
-                            nodeText,
-                            matchingTokens,
-                            (Comment) newValue,
-                            indentationInFrontOf(matchingTokens, nodeText));
+                            nodeText, matchingTokens, newComment, indentationInFrontOf(matchingTokens, nodeText));
                 }
             }
             NodeText nodeText = getOrCreateNodeText(observedNode);
@@ -334,6 +340,20 @@ public class LexicalPreservingPrinter {
         private int indexOfFirst(List<TokenTextElement> tokens, NodeText nodeText) {
             TokenTextElement firstToken = tokens.get(0);
             return nodeText.findElement(element -> element == firstToken);
+        }
+
+        /*
+         * Returns true if the line continues after the given tokens of a comment with something other than spaces or
+         * tabs.
+         */
+        private boolean isFollowedByCode(List<TokenTextElement> commentTokens, NodeText nodeText) {
+            int end = indexOfFirst(commentTokens, nodeText) + commentTokens.size();
+            return nodeText.getElements().stream()
+                    .skip(end)
+                    .filter(element -> !element.isSpaceOrTab())
+                    .findFirst()
+                    .filter(element -> !element.isNewline())
+                    .isPresent();
         }
 
         private boolean isCompleteLine(List<TextElement> elements, int index) {
