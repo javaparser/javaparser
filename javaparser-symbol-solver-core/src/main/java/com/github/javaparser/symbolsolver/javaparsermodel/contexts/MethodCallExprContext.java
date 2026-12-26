@@ -492,10 +492,15 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                     if ((componentType.isReferenceType() && ResolvedTypeVariable.class.isInstance(expectedType))
                             || (!componentType.isReferenceType()
                                     && !ResolvedTypeVariable.class.isInstance(expectedType))
-                            || (componentType.isReferenceType() && expectedType.isAssignableBy(componentType))) {
+                            || (componentType.isReferenceType() && expectedType.isAssignableBy(componentType))
+                            // or the array is not itself an element, as a List<String>[] passed as List<T>...
+                            || (componentType.isReferenceType()
+                                    && expectedType.isReferenceType()
+                                    && !expectedType.isAssignableBy(lastActualParamType))) {
                         actualType = lastActualParamType.asArrayType().getComponentType();
                     }
                 }
+                ResolvedType declaredType = expectedType;
                 if (!expectedType.isAssignableBy(actualType)) {
                     for (ResolvedTypeParameterDeclaration tp :
                             methodUsage.getDeclaration().getTypeParameters()) {
@@ -503,10 +508,15 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                     }
                 }
                 if (!expectedType.isAssignableBy(actualType)) {
-                    // ok, then it needs to be wrapped
-                    throw new UnsupportedOperationException(String.format(
-                            "Unable to resolve the type typeParametersValues in a MethodUsage. Expected type: %s, Actual type: %s. Method Declaration: %s. MethodUsage: %s",
-                            expectedType, actualType, methodUsage.getDeclaration(), methodUsage));
+                    if (!declaredType.isReferenceType() || !actualType.isReferenceType()) {
+                        // ok, then it needs to be wrapped
+                        throw new UnsupportedOperationException(String.format(
+                                "Unable to resolve the type typeParametersValues in a MethodUsage. Expected type: %s, Actual type: %s. Method Declaration: %s. MethodUsage: %s",
+                                expectedType, actualType, methodUsage.getDeclaration(), methodUsage));
+                    }
+                    // The bounds do not accept the argument, as List<Object> for a List<String>, but the method is
+                    // known to be applicable: infer its type arguments from the declared type
+                    expectedType = declaredType;
                 }
                 // match only the varargs type
                 matchTypeParameters(expectedType, actualType, matchedTypeParameters);
@@ -527,7 +537,9 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                     return methodUsage;
                 }
                 ResolvedType actualType = actualParamTypes.get(actualParamTypes.size() - 1);
-                if (!expectedType.isAssignableBy(actualType)) {
+                // A List<T> does not accept a List<String>, but the method is known to be applicable
+                if (!expectedType.isAssignableBy(actualType)
+                        && !(expectedType.isReferenceType() && actualType.isReferenceType())) {
                     throw new UnsupportedOperationException(String.format(
                             "Unable to resolve the type typeParametersValues in a MethodUsage. Expected type: %s, Actual type: %s. Method Declaration: %s. MethodUsage: %s",
                             expectedType, actualType, methodUsage.getDeclaration(), methodUsage));
