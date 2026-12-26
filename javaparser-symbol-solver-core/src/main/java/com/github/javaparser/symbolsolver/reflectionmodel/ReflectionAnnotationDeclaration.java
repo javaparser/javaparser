@@ -113,6 +113,11 @@ public class ReflectionAnnotationDeclaration extends AbstractTypeDeclaration
     }
 
     @Override
+    public Set<ResolvedAnnotationDeclaration> getDeclaredAnnotations() {
+        return reflectionClassAdapter.getDeclaredAnnotations();
+    }
+
+    @Override
     public boolean hasDirectlyAnnotation(String canonicalName) {
         return reflectionClassAdapter.hasDirectlyAnnotation(canonicalName);
     }
