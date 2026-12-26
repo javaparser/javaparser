@@ -781,11 +781,11 @@ public class Difference {
             index++;
         }
         Node parent = container.getParentNode().orElse(null);
+        NodeText parentText = container.getParentNode().flatMap(NodeText::of).orElse(null);
         // The end of line is in this text, or there is no other text where the line could continue
-        if (index < elements.size() || parent == null || !LexicalPreservingPrinter.isAvailableOn(parent)) {
+        if (index < elements.size() || parentText == null) {
             return;
         }
-        NodeText parentText = LexicalPreservingPrinter.getOrCreateNodeText(parent);
         int containerIndex = parentText.tryToFindChild(container);
         if (containerIndex != NodeText.NOT_FOUND) {
             removeCommentAtTheEndOfTheLine(removedNode, parent, parentText, containerIndex + 1);

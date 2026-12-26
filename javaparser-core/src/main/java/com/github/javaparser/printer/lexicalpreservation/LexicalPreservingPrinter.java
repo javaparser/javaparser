@@ -53,7 +53,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.*;
-import java.util.function.UnaryOperator;
 
 /**
  * The LexicalPreservingPrinter is responsible for maintaining the original formatting
@@ -89,16 +88,7 @@ public class LexicalPreservingPrinter {
     /**
      * The nodetext for a node is stored in the node's data field. This is the key to set and retrieve it.
      */
-    public static final DataKey<NodeText> NODE_TEXT_DATA = new DataKey<NodeText>() {
-
-        /**
-         * Returns a copy of the text, because the text of a node changes with that node only.
-         */
-        @Override
-        public NodeText copyForClone(NodeText value, UnaryOperator<Node> clones) {
-            return value.copyForClone(clones);
-        }
-    };
+    public static final DataKey<NodeText> NODE_TEXT_DATA = NodeText.DATA_KEY;
 
     private static final LexicalDifferenceCalculator LEXICAL_DIFFERENCE_CALCULATOR = new LexicalDifferenceCalculator();
 
@@ -181,8 +171,10 @@ public class LexicalPreservingPrinter {
                     NodeText tokenOwnerText = getOrCreateNodeText(tokenOwner);
                     if (tokenOwnerText != null) {
                         // Regenerate the token owner's NodeText instead of the observed node
-                        LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(
-                                tokenOwnerText, tokenOwner, property, oldValue, newValue);
+                        List<DifferenceElement> differenceElements =
+                                LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyDifference(
+                                        tokenOwner, property, oldValue, newValue);
+                        new Difference(differenceElements, tokenOwnerText, tokenOwner).apply();
                         // Early exit - we've handled the change
                         return;
                     }
@@ -195,7 +187,9 @@ public class LexicalPreservingPrinter {
             if (nodeText == null) {
                 throw new NullPointerException(observedNode.getClass().getSimpleName());
             }
-            LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyChange(nodeText, observedNode, property, oldValue, newValue);
+            List<DifferenceElement> differenceElements = LEXICAL_DIFFERENCE_CALCULATOR.calculatePropertyDifference(
+                    observedNode, property, oldValue, newValue);
+            new Difference(differenceElements, nodeText, observedNode).apply();
         }
 
         /*
@@ -351,9 +345,7 @@ public class LexicalPreservingPrinter {
             } else {
                 throw new UnsupportedOperationException("Unknown change type: " + type);
             }
-            Difference difference =
-                    new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
-            difference.apply();
+            new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren()).apply();
         }
 
         @Override
@@ -362,9 +354,7 @@ public class LexicalPreservingPrinter {
             List<DifferenceElement> differenceElements =
                     LEXICAL_DIFFERENCE_CALCULATOR.calculateListReplacementDifference(
                             findNodeListName(changedList), changedList, index, newValue);
-            Difference difference =
-                    new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren());
-            difference.apply();
+            new Difference(differenceElements, nodeText, changedList.getParentNodeForChildren()).apply();
         }
     }
 

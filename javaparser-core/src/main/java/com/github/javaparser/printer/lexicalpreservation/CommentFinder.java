@@ -66,10 +66,10 @@ class CommentFinder {
         Node child = comment.getCommentedNode().orElse(null);
         while (child != null) {
             Node container = child.getParentNode().orElse(null);
-            if (container == null || !LexicalPreservingPrinter.isAvailableOn(container)) {
+            NodeText containerText = child.getParentNode().flatMap(NodeText::of).orElse(null);
+            if (containerText == null) {
                 return Optional.empty();
             }
-            NodeText containerText = LexicalPreservingPrinter.getOrCreateNodeText(container);
             int childIndex = containerText.tryToFindChild(child);
             if (childIndex == NodeText.NOT_FOUND) {
                 return Optional.empty();
