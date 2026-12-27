@@ -165,4 +165,12 @@ class JavaTokenTest {
                 LITERAL,
                 iterator.next().findFirstToken());
     }
+
+    /**
+     * The boolean type is a primitive type, like the others.
+     */
+    @Test
+    void booleanKindIsPrimitive() {
+        assertTrue(JavaToken.Kind.BOOLEAN.isPrimitive());
+    }
 }

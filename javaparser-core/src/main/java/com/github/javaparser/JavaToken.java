@@ -737,7 +737,8 @@ public class JavaToken {
         }
 
         public boolean isPrimitive() {
-            return this == BYTE
+            return this == BOOLEAN
+                    || this == BYTE
                     || this == CHAR
                     || this == SHORT
                     || this == INT

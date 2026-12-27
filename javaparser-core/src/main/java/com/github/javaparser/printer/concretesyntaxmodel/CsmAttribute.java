@@ -59,7 +59,10 @@ public class CsmAttribute implements CsmElement {
     public int getTokenType(Node node, String text, String tokenText) {
         switch (property) {
             case IDENTIFIER:
-                return GeneratedJavaParserConstants.IDENTIFIER;
+                // The name of a receiver parameter is a keyword in the source code
+                return "this".equals(text)
+                        ? GeneratedJavaParserConstants.THIS
+                        : GeneratedJavaParserConstants.IDENTIFIER;
             case TYPE: {
                 String expectedImage = "\"" + text.toLowerCase(Locale.ROOT) + "\"";
                 for (int i = 0; i < GeneratedJavaParserConstants.tokenImage.length; i++) {

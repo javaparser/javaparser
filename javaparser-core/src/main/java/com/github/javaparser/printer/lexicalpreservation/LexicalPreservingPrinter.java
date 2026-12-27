@@ -92,6 +92,18 @@ public class LexicalPreservingPrinter {
      * This method must be called before making any modifications to the AST
      * if you want to preserve the original formatting.
      *
+     * The text of each node is read in the tokens of the parsed source code. A change made before this call is not in
+     * these tokens, and it is not observed: the original code is printed instead, without any warning. The parent of a
+     * node replaced before this call may also refuse the next changes with an {@link IllegalStateException}, because the
+     * text of its new child is not found in the source code. A created node, which has no range, is refused at once.
+     *
+     * <pre>{@code
+     * CompilationUnit cu = StaticJavaParser.parse(code);
+     * LexicalPreservingPrinter.setup(cu);
+     * // change the tree here, not before the setup
+     * String changedCode = LexicalPreservingPrinter.print(cu);
+     * }</pre>
+     *
      * The setup process involves:
      * 1. Parsing the original source code into tokens
      * 2. Creating NodeText representations for each AST node
