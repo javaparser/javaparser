@@ -28,8 +28,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Recognizes a Markdown comment. Unlike the other comments, it is written as several tokens: one for each line, and the
- * white spaces between them.
+ * Recognizes a Markdown comment. Unlike the other comments, a parsed one is made of several tokens: one for each line,
+ * and the white spaces between them. One written by {@link CommentWriter} is a single token.
  */
 class MarkdownCommentMatcher implements CommentTokenMatcher {
 
@@ -52,7 +52,8 @@ class MarkdownCommentMatcher implements CommentTokenMatcher {
     private List<TokenTextElement> findTokensFrom(int index, List<TextElement> elements, String content) {
         List<TokenTextElement> tokens = new ArrayList<>();
         int length = 0;
-        for (int i = index; i < elements.size() && length < content.length(); i++) {
+        // An empty content is written as an empty token, so at least one token is read
+        for (int i = index; i < elements.size() && (tokens.isEmpty() || length < content.length()); i++) {
             TextElement element = elements.get(i);
             // Not this comment: a node is written here, or the text differs from the rest of the content
             if (!(element instanceof TokenTextElement) || !content.startsWith(element.expand(), length)) {
