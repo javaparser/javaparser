@@ -94,6 +94,19 @@ public class ConcreteSyntaxModel {
                 sequence(token(GeneratedJavaParserConstants.GT)));
     }
 
+    /**
+     * The receiver parameter of a method or of the constructor of an inner class, in front of the other parameters.
+     */
+    private static CsmElement receiverParameter() {
+        // A comma follows the receiver parameter only in front of other parameters: "m(X this, int i)", but "m(X this)"
+        return conditional(
+                ObservableProperty.RECEIVER_PARAMETER,
+                IS_PRESENT,
+                sequence(
+                        child(ObservableProperty.RECEIVER_PARAMETER),
+                        conditional(ObservableProperty.PARAMETERS, IS_NOT_EMPTY, sequence(comma(), space()))));
+    }
+
     static {
         // /
         // / Body
@@ -189,6 +202,7 @@ public class ConcreteSyntaxModel {
                         typeParameters(),
                         child(ObservableProperty.NAME),
                         token(GeneratedJavaParserConstants.LPAREN),
+                        receiverParameter(),
                         list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
                         token(GeneratedJavaParserConstants.RPAREN),
                         list(
@@ -207,14 +221,14 @@ public class ConcreteSyntaxModel {
                         token(GeneratedJavaParserConstants.RECORD),
                         space(),
                         child(ObservableProperty.NAME),
-                        token(GeneratedJavaParserConstants.LPAREN),
-                        list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
-                        token(GeneratedJavaParserConstants.RPAREN),
                         list(
                                 TYPE_PARAMETERS,
                                 sequence(comma(), space()),
                                 string(GeneratedJavaParserConstants.LT),
                                 string(GeneratedJavaParserConstants.GT)),
+                        token(GeneratedJavaParserConstants.LPAREN),
+                        list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
+                        token(GeneratedJavaParserConstants.RPAREN),
                         list(
                                 ObservableProperty.IMPLEMENTED_TYPES,
                                 sequence(string(GeneratedJavaParserConstants.COMMA), space()),
@@ -331,10 +345,7 @@ public class ConcreteSyntaxModel {
                         space(),
                         child(ObservableProperty.NAME),
                         token(GeneratedJavaParserConstants.LPAREN),
-                        conditional(
-                                ObservableProperty.RECEIVER_PARAMETER,
-                                IS_PRESENT,
-                                sequence(child(ObservableProperty.RECEIVER_PARAMETER), comma(), space())),
+                        receiverParameter(),
                         list(ObservableProperty.PARAMETERS, sequence(comma(), space()), none(), none()),
                         token(GeneratedJavaParserConstants.RPAREN),
                         list(
@@ -519,7 +530,7 @@ public class ConcreteSyntaxModel {
         concreteSyntaxModelByClass.put(LongLiteralExpr.class, sequence(comment(), attribute(ObservableProperty.VALUE)));
         concreteSyntaxModelByClass.put(
                 MarkerAnnotationExpr.class,
-                sequence(comment(), token(GeneratedJavaParserConstants.AT), attribute(ObservableProperty.NAME)));
+                sequence(comment(), token(GeneratedJavaParserConstants.AT), child(ObservableProperty.NAME)));
         concreteSyntaxModelByClass.put(
                 MatchAllPatternExpr.class,
                 sequence(comment(), token(GeneratedJavaParserConstants.UNNAMED_PLACEHOLDER)));
@@ -572,10 +583,11 @@ public class ConcreteSyntaxModel {
                         comment(),
                         token(GeneratedJavaParserConstants.AT),
                         child(ObservableProperty.NAME),
-                        conditional(ObservableProperty.PAIRS, IS_NOT_EMPTY, token(GeneratedJavaParserConstants.LPAREN)),
-                        list(ObservableProperty.PAIRS, sequence(comma(), space())),
-                        conditional(
-                                ObservableProperty.PAIRS, IS_NOT_EMPTY, token(GeneratedJavaParserConstants.RPAREN))));
+                        list(
+                                ObservableProperty.PAIRS,
+                                sequence(comma(), space()),
+                                token(GeneratedJavaParserConstants.LPAREN),
+                                token(GeneratedJavaParserConstants.RPAREN))));
         concreteSyntaxModelByClass.put(
                 NullLiteralExpr.class, sequence(comment(), token(GeneratedJavaParserConstants.NULL)));
         concreteSyntaxModelByClass.put(
@@ -876,6 +888,8 @@ public class ConcreteSyntaxModel {
                                 IS_PRESENT,
                                 sequence(space(), child(ObservableProperty.EXPRESSION))),
                         semicolon()));
+        // The end of line that follows an entry is not part of the entry: it belongs to the switch, as the one that
+        // follows a statement belongs to the block
         concreteSyntaxModelByClass.put(
                 SwitchEntry.class,
                 sequence(
@@ -893,7 +907,11 @@ public class ConcreteSyntaxModel {
                                                         list(ObservableProperty.LABELS)),
                                                 token(GeneratedJavaParserConstants._DEFAULT)),
                                         token(GeneratedJavaParserConstants.COLON),
-                                        newline()),
+                                        list(
+                                                ObservableProperty.STATEMENTS,
+                                                newline(),
+                                                sequence(newline(), indent()),
+                                                unindent())),
                                 sequence(
                                         conditional(
                                                 ObservableProperty.LABELS,
@@ -925,10 +943,8 @@ public class ConcreteSyntaxModel {
                                                 token(GeneratedJavaParserConstants._DEFAULT)),
                                         space(),
                                         token(GeneratedJavaParserConstants.ARROW),
-                                        space())),
-                        indent(),
-                        list(ObservableProperty.STATEMENTS, newline(), none(), newline()),
-                        unindent()));
+                                        space(),
+                                        list(ObservableProperty.STATEMENTS)))));
         concreteSyntaxModelByClass.put(
                 SwitchStmt.class,
                 sequence(
@@ -940,7 +956,7 @@ public class ConcreteSyntaxModel {
                         space(),
                         token(GeneratedJavaParserConstants.LBRACE),
                         newline(),
-                        list(ObservableProperty.ENTRIES, none(), indent(), unindent()),
+                        list(ObservableProperty.ENTRIES, newline(), indent(), sequence(newline(), unindent())),
                         token(GeneratedJavaParserConstants.RBRACE)));
         concreteSyntaxModelByClass.put(
                 SwitchExpr.class,
@@ -953,7 +969,7 @@ public class ConcreteSyntaxModel {
                         space(),
                         token(GeneratedJavaParserConstants.LBRACE),
                         newline(),
-                        list(ObservableProperty.ENTRIES, none(), indent(), unindent()),
+                        list(ObservableProperty.ENTRIES, newline(), indent(), sequence(newline(), unindent())),
                         token(GeneratedJavaParserConstants.RBRACE)));
         concreteSyntaxModelByClass.put(
                 SynchronizedStmt.class,

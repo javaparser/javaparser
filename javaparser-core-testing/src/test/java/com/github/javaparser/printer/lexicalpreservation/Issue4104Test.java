@@ -42,18 +42,6 @@ public class Issue4104Test extends AbstractLexicalPreservingTest {
                 + "    }\n"
                 + "  }\n"
                 + "}");
-        // should be this
-        //		String expected =
-        //				"class Foo {\n"
-        //				+ "  void foo() {\n"
-        //				+ "    switch(bar) {\n"
-        //				+ "      default:\n"
-        //				+ "        break;\n"
-        //				+ "      case 0:\n"
-        //				+ "          break;\n"
-        //				+ "    }\n"
-        //				+ "  }\n"
-        //				+ "}";
 
         String expected = "class Foo {\n"
                 + "  void foo() {\n"
@@ -62,7 +50,7 @@ public class Issue4104Test extends AbstractLexicalPreservingTest {
                 + "        break;\n"
                 + "      case 0:\n"
                 + "          break;\n"
-                + "      }\n"
+                + "    }\n"
                 + "  }\n"
                 + "}";
 

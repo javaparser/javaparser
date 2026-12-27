@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.github.javaparser.JavaParserAdapter;
 import com.github.javaparser.StaticJavaParser;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 class StringLiteralExprTest {
@@ -35,6 +36,31 @@ class StringLiteralExprTest {
     void unicodeEscapesArePreservedInStrings() {
         StringLiteralExpr omega = parser.parseExpression("\"xxx\\u03a9xxx\"");
         assertEquals("xxx\\u03a9xxx", omega.getValue());
+    }
+
+    @Test
+    void setStringEscapesALoneHighSurrogate() {
+        assertUtf8RoundTrip("\uD800", "\"\\uD800\"");
+    }
+
+    @Test
+    void setStringEscapesALoneLowSurrogate() {
+        assertUtf8RoundTrip("\uDC00", "\"\\uDC00\"");
+    }
+
+    @Test
+    void setStringLeavesAValidSurrogatePairUnescaped() {
+        String pair = new String(Character.toChars(0x1F4A9));
+        assertUtf8RoundTrip(pair, "\"" + pair + "\"");
+    }
+
+    private void assertUtf8RoundTrip(String value, String expectedSource) {
+        String source = new StringLiteralExpr().setString(value).toString();
+        assertEquals(expectedSource, source);
+
+        String saved = new String(source.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+        StringLiteralExpr parsed = parser.parseExpression(saved);
+        assertEquals(value, parsed.asString());
     }
 
     @Test

@@ -714,10 +714,12 @@ public abstract class Node
     }
 
     /**
-     * Register the observer for the current node and all the contained node and nodelists, recursively.
+     * Register the observer for the current node and all the contained node, comments and nodelists, recursively.
      */
     public void registerForSubtree(AstObserver observer) {
         register(observer);
+        // The comment of a node is not one of its children
+        getComment().ifPresent(c -> c.register(observer));
         this.getChildNodes().forEach(c -> c.registerForSubtree(observer));
         for (PropertyMetaModel property : getMetaModel().getAllPropertyMetaModels()) {
             if (property.isNodeList()) {

@@ -100,7 +100,7 @@ public class Difference {
         this.node = node;
         this.diffElements = diffElements;
         this.originalElements = nodeText.getElements();
-        this.indentation = LexicalPreservingPrinter.findIndentation(node);
+        this.indentation = NodeTextProvider.findIndentation(node);
     }
 
     /*
@@ -384,7 +384,7 @@ public class Difference {
         for (DifferenceElement diffElement : diffElements) {
             if (diffElement.isAdded() && diffElement.isChild()) {
                 Node child = ((CsmChild) diffElement.getElement()).getChild();
-                LexicalPreservingPrinter.writeCommentOfChild(child, node, nodeText);
+                NodeTextProvider.writeCommentOfChild(child, node, nodeText);
             }
         }
     }
@@ -426,6 +426,7 @@ public class Difference {
      *
      * Indentation and unindentation operations update the indentation state
      * instead of inserting ordinary text elements.
+     * A node added after an end of line is indented.
      *
      * @return true if a leftover difference element was handled;
      *         false if there was no leftover difference element
@@ -443,6 +444,15 @@ public class Difference {
                 } else if (addedElement.isUnindent()) {
                     removeIndent();
                 } else {
+                    // A node that starts a line needs an indentation, because no original space is left to give it:
+                    // for example "g();" added after "break;" at the end of a switch entry is aligned with "break;".
+                    // - only a node: an added end of line or closing brace is written as is;
+                    // - only after an end of line: in "case 9 -> g();", the node follows the arrow on the same line.
+                    if (addedElement.isChild()
+                            && originalIndex > 0
+                            && originalElements.get(originalIndex - 1).isNewline()) {
+                        originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                    }
                     nodeText.addElement(originalIndex, addedElement.toTextElement());
                     originalIndex++;
                 }
@@ -529,9 +539,8 @@ public class Difference {
      *
      *     <li><b>Comments:</b> A comment represented as a child element
      *         can be preserved by the child-removal logic. A comment
-     *         represented as a token is removed by the
-     *         {@code removed.isChild() && originalElement.isComment()}
-     *         branch without checking which node it belongs to.</li>
+     *         represented as a token is removed only if it is the comment
+     *         of the removed child.</li>
      *
      *     <li><b>Matching tokens:</b> When a removed token matches the
      *         original token kind, the original token is removed and
@@ -602,7 +611,7 @@ public class Difference {
                 if (originalIndex == 0 && removed.getChild().getParentNode().isPresent()) {
                     Node startingNodeForFindingIndentation = removed.getChild();
                     Node parentNode = removed.getChild().getParentNode().get();
-                    parentNodeText = LexicalPreservingPrinter.getOrCreateNodeText(parentNode);
+                    parentNodeText = NodeTextProvider.getOrCreateNodeText(parentNode);
                     // If we are trying to delete the first element of a node and that node is also the first element of
                     // the parent node, we need to look for the grandfather node which logically contains the
                     // indentation characters.
@@ -615,12 +624,13 @@ public class Difference {
                             && parentNode.getParentNode().isPresent()
                             && parentNodeText.getTextElement(0).equals(nodeText.getTextElement(originalIndex))) {
                         startingNodeForFindingIndentation = parentNode;
-                        parentNodeText = LexicalPreservingPrinter.getOrCreateNodeText(
+                        parentNodeText = NodeTextProvider.getOrCreateNodeText(
                                 parentNode.getParentNode().get());
                     }
-                    indentationTokens = LexicalPreservingPrinter.findIndentation(startingNodeForFindingIndentation);
+                    indentationTokens = NodeTextProvider.findIndentation(startingNodeForFindingIndentation);
                 }
                 nodeText.removeElement(originalIndex);
+                removeCommentAtTheEndOfTheLine(removed.getChild());
                 // When we don't try to remove a complete line
                 // and removing the element is not the first action of a replacement (removal followed by addition)
                 // (in the latter case we keep the indentation)
@@ -670,7 +680,7 @@ public class Difference {
                 }
                 diffIndex++;
             }
-        } else if (removed.isChild() && originalElement.isComment()) {
+        } else if (removed.isChild() && isCommentOf(removed.getChild(), originalElement)) {
             // removing the comment first
             nodeText.removeElement(originalIndex);
             removeEndOfCommentLine();
@@ -741,13 +751,60 @@ public class Difference {
     }
 
     /*
-     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. It is
-     * kept when another element replaces the commented one.
+     * Removes the comment of a node that has just been removed, and the spaces in front of it, when the comment is written
+     * further on the same line: for example after the comma in "B, // b". A comment without range is ignored, because it
+     * cannot be distinguished from the comment of another node.
+     */
+    private void removeCommentAtTheEndOfTheLine(Node removedNode) {
+        removeCommentAtTheEndOfTheLine(removedNode, node, nodeText, originalIndex);
+    }
+
+    /*
+     * Removes the comment of the removed node from the rest of the line that starts at the given index of the text of the
+     * container. When this text ends before the line, the line continues in the text of the parent of the container: for
+     * example, the comment of the last statement of a switch entry is in the text of the switch.
+     */
+    private void removeCommentAtTheEndOfTheLine(
+            Node removedNode, Node container, NodeText containerText, int startIndex) {
+        List<TextElement> elements = containerText.getElements();
+        int index = startIndex;
+        while (index < elements.size() && !elements.get(index).isNewline()) {
+            TextElement element = elements.get(index);
+            if (element.getRange().isPresent() && isCommentOf(removedNode, element)) {
+                containerText.removeElement(index);
+                // The spaces between the node and its comment are removed too
+                while (index > startIndex && elements.get(index - 1).isSpaceOrTab()) {
+                    containerText.removeElement(--index);
+                }
+                return;
+            }
+            index++;
+        }
+        Node parent = container.getParentNode().orElse(null);
+        NodeText parentText = container.getParentNode().flatMap(NodeText::of).orElse(null);
+        // The end of line is in this text, or there is no other text where the line could continue
+        if (index < elements.size() || parentText == null) {
+            return;
+        }
+        int containerIndex = parentText.tryToFindChild(container);
+        if (containerIndex != NodeText.NOT_FOUND) {
+            removeCommentAtTheEndOfTheLine(removedNode, parent, parentText, containerIndex + 1);
+        }
+    }
+
+    /*
+     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. When
+     * another element replaces the commented one, the spaces in front of the commented one are removed too, because the
+     * spaces in front of the comment are kept for the new element.
      */
     private void removeEndOfCommentLine() {
-        if (!isReplaced(diffIndex)
-                && originalIndex < originalElements.size()
+        if (originalIndex < originalElements.size()
                 && originalElements.get(originalIndex).isNewline()) {
+            nodeText.removeElement(originalIndex);
+        }
+        while (isReplaced(diffIndex)
+                && originalIndex < originalElements.size()
+                && originalElements.get(originalIndex).isSpaceOrTab()) {
             nodeText.removeElement(originalIndex);
         }
     }
@@ -966,12 +1023,19 @@ public class Difference {
      * Returns true if the given element is the comment, or a line of the comment, of the next node to remove.
      */
     private boolean isCommentOfNextRemovedNode(TextElement element) {
+        return diffElements.subList(diffIndex, diffElements.size()).stream()
+                .filter(diffElement -> diffElement.isRemoved() && diffElement.isChild())
+                .findFirst()
+                .filter(diffElement -> isCommentOf(((Removed) diffElement).getChild(), element))
+                .isPresent();
+    }
+
+    /*
+     * Returns true if the given element is the comment, or a line of the comment, of the given node.
+     */
+    private boolean isCommentOf(Node node, TextElement element) {
         return element.isComment()
-                && diffElements.subList(diffIndex, diffElements.size()).stream()
-                        .filter(diffElement -> diffElement.isRemoved() && diffElement.isChild())
-                        .findFirst()
-                        .flatMap(diffElement ->
-                                ((Removed) diffElement).getChild().getComment())
+                && node.getComment()
                         .filter(comment -> element.getRange()
                                 .map(range -> comment.getRange()
                                         .filter(commentRange -> commentRange.contains(range))

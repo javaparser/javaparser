@@ -24,7 +24,10 @@ import static com.github.javaparser.utils.CodeGenerationUtils.f;
 
 import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.expr.BooleanLiteralExpr;
+import com.github.javaparser.ast.expr.DoubleLiteralExpr;
 import com.github.javaparser.ast.expr.IntegerLiteralExpr;
+import com.github.javaparser.ast.expr.LongLiteralExpr;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.printer.SourcePrinter;
 import java.util.Locale;
@@ -81,8 +84,20 @@ public class CsmAttribute implements CsmElement {
                         property.camelCaseName(), tokenText));
             }
             case VALUE:
+                // Same token type as in the source code, otherwise a change of the comment does not find the literal
                 if (node instanceof IntegerLiteralExpr) {
                     return GeneratedJavaParserConstants.INTEGER_LITERAL;
+                }
+                if (node instanceof LongLiteralExpr) {
+                    return GeneratedJavaParserConstants.LONG_LITERAL;
+                }
+                if (node instanceof DoubleLiteralExpr) {
+                    return GeneratedJavaParserConstants.FLOATING_POINT_LITERAL;
+                }
+                if (node instanceof BooleanLiteralExpr) {
+                    return Boolean.parseBoolean(text)
+                            ? GeneratedJavaParserConstants.TRUE
+                            : GeneratedJavaParserConstants.FALSE;
                 }
             case NAME:
                 return GeneratedJavaParserConstants.IDENTIFIER;

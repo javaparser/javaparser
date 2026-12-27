@@ -171,6 +171,11 @@ final class RemovedGroup implements Iterable<Removed> {
                     child.getTokenRange().map(range -> withCommentOnTheSameLine(child, range));
             if (tokenRange.isPresent()) {
                 hasOnlyWhitespace = hasOnlyWhitespaceFunction.apply(tokenRange.get());
+            } else {
+                // A node built in code has no tokens, so the rest of its line cannot be read in the source code. If an
+                // end of line is removed with the node, the node had a line of its own: the whole line is removed,
+                // otherwise its indentation would be left in front of the next line, for example of a closing brace.
+                hasOnlyWhitespace = removedList.stream().anyMatch(Removed::isNewLine);
             }
         } else if (startElement.isToken()) {
             CsmToken token = (CsmToken) startElement.getElement();

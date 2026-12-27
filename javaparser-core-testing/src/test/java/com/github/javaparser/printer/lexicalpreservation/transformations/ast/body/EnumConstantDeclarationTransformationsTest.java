@@ -44,6 +44,28 @@ class EnumConstantDeclarationTransformationsTest extends AbstractLexicalPreservi
         assertTransformedToString("B", ecd);
     }
 
+    /**
+     * The empty parentheses written in the source code are kept.
+     */
+    @Test
+    void settingNameWithEmptyParentheses() {
+        EnumConstantDeclaration ecd = consider("A()");
+        ecd.setName("B");
+        assertTransformedToString("B()", ecd);
+    }
+
+    // Arguments
+
+    /**
+     * The first argument is written between the existing parentheses, in front of the body.
+     */
+    @Test
+    void addingAnArgumentBetweenEmptyParentheses() {
+        EnumConstantDeclaration ecd = consider("A() { void m() {} }");
+        ecd.addArgument("1");
+        assertTransformedToString("A(1) { void m() {} }", ecd);
+    }
+
     // Annotations
 
     // Javadoc

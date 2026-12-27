@@ -29,6 +29,7 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
+import com.github.javaparser.printer.PrettyPrinter;
 import com.github.javaparser.utils.TestParser;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
@@ -144,6 +145,23 @@ public class RecordDeclarationTest {
 
         String expected = "" + "record Point<X, Y>(X x, Y y) {\n" + "}\n" + "";
         assertEqualsStringIgnoringEol(expected, cu.toString());
+    }
+
+    /**
+     * The type parameters must be printed before the record header, otherwise the printed source
+     * does not parse back into an equivalent record declaration.
+     */
+    @Test
+    void genericRecordPrintsWithPrettyPrinter() {
+        String s = "record Point<X,Y>(X x, Y y) { }";
+        CompilationUnit cu = TestParser.parseCompilationUnit(s);
+        assertOneRecordDeclaration(cu);
+
+        String expected = "" + "record Point<X, Y>(X x, Y y) {\n" + "}\n" + "";
+        String printed = new PrettyPrinter().print(cu);
+        assertEqualsStringIgnoringEol(expected, printed);
+        assertEqualsStringIgnoringEol(
+                expected, TestParser.parseCompilationUnit(printed).toString());
     }
 
     /**

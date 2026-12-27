@@ -34,7 +34,7 @@ class PrettyPrinterIssue2340Test extends AbstractLexicalPreservingTest {
         String def2 = "List i";
         considerVariableDeclaration(def2);
         expression.asVariableDeclarationExpr().getModifiers().addFirst(Modifier.privateModifier());
-        assertTrue(LexicalPreservingPrinter.getOrCreateNodeText(expression).getElements().stream()
+        assertTrue(NodeTextProvider.getOrCreateNodeText(expression).getElements().stream()
                 .anyMatch(elem -> elem.expand().equals(Keyword.PRIVATE.asString())));
     }
 
@@ -43,7 +43,7 @@ class PrettyPrinterIssue2340Test extends AbstractLexicalPreservingTest {
         String def2 = "List<String> i";
         considerVariableDeclaration(def2);
         expression.asVariableDeclarationExpr().getModifiers().addFirst(Modifier.privateModifier());
-        assertTrue(LexicalPreservingPrinter.getOrCreateNodeText(expression).getElements().stream()
+        assertTrue(NodeTextProvider.getOrCreateNodeText(expression).getElements().stream()
                 .anyMatch(elem -> elem.expand().equals(Keyword.PRIVATE.asString())));
     }
 
@@ -52,7 +52,7 @@ class PrettyPrinterIssue2340Test extends AbstractLexicalPreservingTest {
         String def2 = "List <String> i";
         considerVariableDeclaration(def2);
         expression.asVariableDeclarationExpr().getModifiers().addFirst(Modifier.privateModifier());
-        assertTrue(LexicalPreservingPrinter.getOrCreateNodeText(expression).getElements().stream()
+        assertTrue(NodeTextProvider.getOrCreateNodeText(expression).getElements().stream()
                 .anyMatch(elem -> elem.expand().equals(Keyword.PRIVATE.asString())));
     }
 
@@ -61,7 +61,7 @@ class PrettyPrinterIssue2340Test extends AbstractLexicalPreservingTest {
         String def2 = "List<List<String>> i";
         considerVariableDeclaration(def2);
         expression.asVariableDeclarationExpr().getModifiers().addFirst(Modifier.privateModifier());
-        assertTrue(LexicalPreservingPrinter.getOrCreateNodeText(expression).getElements().stream()
+        assertTrue(NodeTextProvider.getOrCreateNodeText(expression).getElements().stream()
                 .anyMatch(elem -> elem.expand().equals(Keyword.PRIVATE.asString())));
     }
 
@@ -70,7 +70,7 @@ class PrettyPrinterIssue2340Test extends AbstractLexicalPreservingTest {
         String def2 = "List < List < String > > i";
         considerVariableDeclaration(def2);
         expression.asVariableDeclarationExpr().getModifiers().addFirst(Modifier.privateModifier());
-        assertTrue(LexicalPreservingPrinter.getOrCreateNodeText(expression).getElements().stream()
+        assertTrue(NodeTextProvider.getOrCreateNodeText(expression).getElements().stream()
                 .anyMatch(elem -> elem.expand().equals(Keyword.PRIVATE.asString())));
     }
 }

@@ -20,6 +20,8 @@
  */
 package com.github.javaparser.ast;
 
+import java.util.function.UnaryOperator;
+
 /**
  * A key to a piece of data associated with a {@link Node} at runtime.
  * The key contains type information that can be used to check the
@@ -40,6 +42,19 @@ package com.github.javaparser.ast;
  * @see Node#getData(DataKey)
  */
 public abstract class DataKey<T> {
+
+    /**
+     * Returns the value to store in the clone of a node. By default the value is shared by the node and its clone.
+     * A key whose value refers to the node, or to its descendants, has to override this method to return a copy that
+     * refers to the cloned nodes instead.
+     *
+     * @param value the value stored in the node being cloned
+     * @param clones gives the clone of that node or of one of its descendants, or the given node if it is not cloned
+     * @return the value to store in the clone
+     */
+    public T copyForClone(T value, UnaryOperator<Node> clones) {
+        return value;
+    }
 
     @Override
     public int hashCode() {

@@ -20,10 +20,14 @@
  */
 package com.github.javaparser.printer.lexicalpreservation;
 
+import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Node;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * This contains the lexical information for a single node.
@@ -39,6 +43,28 @@ class NodeText {
     private final TextElementList elements;
 
     public static final int NOT_FOUND = -1;
+
+    /**
+     * The text of a node is stored in the data of the node. This is the key to set and retrieve it.
+     */
+    static final DataKey<NodeText> DATA_KEY = new DataKey<NodeText>() {
+
+        /**
+         * Returns a copy of the text, because the text of a node changes with that node only.
+         */
+        @Override
+        public NodeText copyForClone(NodeText value, UnaryOperator<Node> clones) {
+            return value.copyForClone(clones);
+        }
+    };
+
+    /**
+     * Returns the text of the given node, or nothing if the node has no text yet. The text is not created: see {@link
+     * NodeTextProvider#getOrCreateNodeText(Node)}.
+     */
+    static Optional<NodeText> of(Node node) {
+        return node.containsData(DATA_KEY) ? Optional.of(node.getData(DATA_KEY)) : Optional.empty();
+    }
 
     //
     // Constructors
@@ -301,6 +327,23 @@ class NodeText {
      */
     List<TextElement> getElements() {
         return elements.toMutableList();
+    }
+
+    /**
+     * Returns the text of the clone of the node: the same elements, except the children, which are the cloned ones.
+     *
+     * @param clones gives the clone of a child
+     * @return the text of the clone
+     */
+    NodeText copyForClone(UnaryOperator<Node> clones) {
+        List<TextElement> copy = new ArrayList<>(elements.size());
+        for (TextElement element : elements.toList()) {
+            copy.add(
+                    element instanceof ChildTextElement
+                            ? new ChildTextElement(clones.apply(((ChildTextElement) element).getChild()))
+                            : element);
+        }
+        return new NodeText(copy);
     }
 
     @Override

@@ -173,6 +173,37 @@ abstract class GeneratedJavaParserBase {
         return l.get(0).getTokenRange().get().getBegin();
     }
 
+    /**
+     * Return the token a type begins with when it is written after annotations: they are part of the type
+     * (JLS 4.2, 4.3, 4.4 and 4.5.1), so it begins with the first of them.
+     * <p>
+     * An annotation followed by a modifier, as in the pattern "@A final String s", is left out with those in front of
+     * it: a range that covers it would also cover the modifier, which belongs to the pattern.
+     *
+     * @param annotations the annotations given to the type, in the order of the source code
+     * @param begin the first token of the type after its annotations
+     */
+    JavaToken annotatedBegin(NodeList<AnnotationExpr> annotations, JavaToken begin) {
+        // Without tokens the annotations have no range, and the type gets none either
+        if (!storeTokens) {
+            return begin;
+        }
+        // From the annotation next to the type to the first one, as long as nothing else is written in between
+        for (int i = annotations.size() - 1; i >= 0; i--) {
+            TokenRange annotationRange = annotations.get(i).getTokenRange().get();
+            JavaToken next = annotationRange.getEnd().getNextToken().get();
+            while (next.getCategory().isWhitespaceOrComment()) {
+                next = next.getNextToken().get();
+            }
+            // A modifier follows the annotation: the type begins after it
+            if (next != begin) {
+                return begin;
+            }
+            begin = annotationRange.getBegin();
+        }
+        return begin;
+    }
+
     /* Sets the kind of the last matched token to newKind */
     void setTokenKind(int newKind) {
         token().setKind(newKind);
