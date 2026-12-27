@@ -48,9 +48,7 @@ class CommentWriter {
             List<TextElement> existingIndent,
             LineSeparator lineSeparator) {
         // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
-        for (TokenTextElement element : createTokens(comment, indentationText(existingIndent))) {
-            nodeText.addElement(index++, element);
-        }
+        nodeText.addElement(index++, createToken(comment, indentationText(existingIndent)));
         // Insert EOL
         nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
         // Restore the indentation for the node that follows
@@ -68,11 +66,9 @@ class CommentWriter {
      */
     static void replace(NodeText nodeText, int index, int count, Comment newComment, List<TextElement> indentation) {
         // Created before the old elements are removed, to keep the text unchanged when the new content is rejected
-        List<TokenTextElement> newTokens = createTokens(newComment, indentationText(indentation));
+        TokenTextElement newToken = createToken(newComment, indentationText(indentation));
         removeElements(nodeText, index, count);
-        for (TokenTextElement newToken : newTokens) {
-            nodeText.addElement(index++, newToken);
-        }
+        nodeText.addElement(index, newToken);
     }
 
     /*
@@ -175,22 +171,22 @@ class CommentWriter {
     }
 
     /*
-     * Creates the tokens of a comment written on a line that starts with the given indentation.
+     * Creates the token of a comment written on a line that starts with the given indentation.
      */
-    private static List<TokenTextElement> createTokens(Comment comment, String indentation) {
-        // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is made of line comment tokens
+    private static TokenTextElement createToken(Comment comment, String indentation) {
+        // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is written as a line comment token
         if (comment.isTraditionalJavadocComment()) {
             String text = indentFollowingJavadocLines(comment.asString(), indentation);
-            return Collections.singletonList(createToken(comment, JAVADOC_COMMENT, text));
+            return createToken(comment, JAVADOC_COMMENT, text);
         }
         if (comment.isLineComment()) {
-            return Collections.singletonList(createToken(comment, SINGLE_LINE_COMMENT, comment.asString()));
+            return createToken(comment, SINGLE_LINE_COMMENT, comment.asString());
         }
         if (comment.isBlockComment()) {
-            return Collections.singletonList(createToken(comment, MULTI_LINE_COMMENT, comment.asString()));
+            return createToken(comment, MULTI_LINE_COMMENT, comment.asString());
         }
         if (comment.isMarkdownComment()) {
-            return createMarkdownTokens(comment);
+            return createMarkdownToken(comment);
         }
         throw new UnsupportedOperationException(
                 "Unknown type of comment: " + comment.getClass().getSimpleName());
@@ -213,35 +209,17 @@ class CommentWriter {
     }
 
     /*
-     * Creates the tokens of a Markdown comment. Unlike the other comments, it has no token of its own: it is made up of
-     * a sequence of whitespace and line comment tokens, which is reconstructed from its content.
+     * Creates the token of a Markdown comment. The whole content is a single token, so that its white spaces are not
+     * mixed up with the indentation and the line breaks around the comment when it is searched.
      */
-    private static List<TokenTextElement> createMarkdownTokens(Comment comment) {
-        List<TokenTextElement> tokens = new ArrayList<>();
+    private static TokenTextElement createMarkdownToken(Comment comment) {
         String content = comment.getContent();
-        for (int i = 0; i < content.length(); i++) {
-            if (content.charAt(i) == '/') {
-                int commentStart = i;
-                while (i < content.length() - 1) {
-                    if (content.charAt(i + 1) == '\n' || content.charAt(i + 1) == '\r') {
-                        break;
-                    }
-                    i++;
-                }
-                tokens.add(createToken(comment, SINGLE_LINE_COMMENT, content.substring(commentStart, i + 1)));
-            } else if (content.charAt(i) == '\r') {
-                if (i < content.length() - 1 && content.charAt(i + 1) == '\n') {
-                    tokens.add(createToken(comment, SPACE, "\r\n"));
-                    i++;
-                } else {
-                    tokens.add(createToken(comment, SPACE, "\r"));
-                }
-            } else if (Character.isWhitespace(content.charAt(i))) {
-                tokens.add(createToken(comment, SPACE, Character.toString(content.charAt(i))));
-            } else {
+        for (String line : content.split("[\\r\\n]+")) {
+            // A line that is neither blank nor a comment would be printed as code
+            if (!line.trim().isEmpty() && !line.trim().startsWith("/")) {
                 throw new IllegalArgumentException("Expected Markdown comment content format, but got " + comment);
             }
         }
-        return tokens;
+        return createToken(comment, SINGLE_LINE_COMMENT, content);
     }
 }
