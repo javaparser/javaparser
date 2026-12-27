@@ -22,7 +22,10 @@ package com.github.javaparser.resolution.model;
 
 import com.github.javaparser.resolution.declarations.ResolvedMethodLikeDeclaration;
 import com.github.javaparser.resolution.types.ResolvedType;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Placeholder used to represent a lambda argument type while it is being
@@ -38,19 +41,35 @@ public class LambdaArgumentTypePlaceholder implements ResolvedType {
 
     private final Optional<Boolean> bodyBlockHasExplicitNonVoidReturn;
 
+    private final Supplier<List<ResolvedType>> resultTypes;
+
     private SymbolReference<? extends ResolvedMethodLikeDeclaration> method;
 
     public LambdaArgumentTypePlaceholder(int pos) {
         this.pos = pos;
         this.parameterCount = Optional.empty();
         this.bodyBlockHasExplicitNonVoidReturn = Optional.empty();
+        this.resultTypes = Collections::emptyList;
     }
 
     public LambdaArgumentTypePlaceholder(
             int pos, int parameterCount, Optional<Boolean> bodyBlockHasExplicitNonVoidReturn) {
+        this(pos, parameterCount, bodyBlockHasExplicitNonVoidReturn, Collections::emptyList);
+    }
+
+    /**
+     * @param resultTypes calculates the types returned by {@link #getResultTypes()}. It is only called when these
+     *                    types are needed, because calculating them requires the lambda body to be resolved.
+     */
+    public LambdaArgumentTypePlaceholder(
+            int pos,
+            int parameterCount,
+            Optional<Boolean> bodyBlockHasExplicitNonVoidReturn,
+            Supplier<List<ResolvedType>> resultTypes) {
         this.pos = pos;
         this.parameterCount = Optional.of(parameterCount);
         this.bodyBlockHasExplicitNonVoidReturn = bodyBlockHasExplicitNonVoidReturn;
+        this.resultTypes = resultTypes;
     }
 
     public Optional<Integer> getParameterCount() {
@@ -59,6 +78,14 @@ public class LambdaArgumentTypePlaceholder implements ResolvedType {
 
     public Optional<Boolean> bodyBlockHasExplicitNonVoidReturn() {
         return bodyBlockHasExplicitNonVoidReturn;
+    }
+
+    /**
+     * Returns the types of the result expressions of the lambda (JLS 15.27.2) that are known before the called
+     * method is. The list is empty when nothing is known, in particular for an implicitly typed lambda.
+     */
+    public List<ResolvedType> getResultTypes() {
+        return resultTypes.get();
     }
 
     @Override

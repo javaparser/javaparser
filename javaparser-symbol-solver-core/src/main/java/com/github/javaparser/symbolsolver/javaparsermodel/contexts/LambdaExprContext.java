@@ -69,6 +69,10 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
             SymbolDeclarator sb = JavaParserFactory.getSymbolDeclarator(parameter, typeSolver);
             for (ResolvedValueDeclaration decl : sb.getSymbolDeclarations()) {
                 if (decl.getName().equals(name)) {
+                    // The declared type does not depend on the method the lambda is passed to
+                    if (!isImplicitlyTyped(parameter)) {
+                        return Optional.of(Value.from(decl));
+                    }
                     Node parentNode = demandParentNode(wrappedNode, IS_NOT_ENCLOSED_EXPR);
                     if (parentNode instanceof MethodCallExpr) {
                         MethodCallExpr methodCallExpr = (MethodCallExpr) parentNode;
@@ -271,6 +275,14 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
 
         // if nothing is found we should check for patterns and ask the parent context
         return super.solveSymbolAsValue(name);
+    }
+
+    /**
+     * Whether the type of a lambda parameter is inferred: either not written, or written as {@code var}
+     * (JLS 15.27.1).
+     */
+    public static boolean isImplicitlyTyped(Parameter parameter) {
+        return parameter.getType().isUnknownType() || parameter.getType().isVarType();
     }
 
     /*
