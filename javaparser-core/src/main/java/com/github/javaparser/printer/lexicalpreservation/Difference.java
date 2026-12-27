@@ -23,18 +23,9 @@ package com.github.javaparser.printer.lexicalpreservation;
 import static com.github.javaparser.GeneratedJavaParserConstants.LBRACE;
 import static com.github.javaparser.GeneratedJavaParserConstants.RBRACE;
 
-import com.github.javaparser.GeneratedJavaParserConstants;
-import com.github.javaparser.JavaToken;
-import com.github.javaparser.JavaToken.Kind;
 import com.github.javaparser.TokenTypes;
 import com.github.javaparser.ast.Node;
-import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.comments.Comment;
-import com.github.javaparser.ast.nodeTypes.NodeWithTypeArguments;
-import com.github.javaparser.ast.type.ArrayType;
-import com.github.javaparser.ast.type.ClassOrInterfaceType;
-import com.github.javaparser.ast.type.Type;
-import com.github.javaparser.printer.concretesyntaxmodel.CsmElement;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
@@ -88,7 +79,11 @@ public class Difference {
      */
     private int diffIndex = 0;
 
-    private final List<TextElement> indentation;
+    /**
+     * The indentation of the added elements. It starts with the indentation of the line of the node, and changes with the
+     * indentations and unindentations added by the difference.
+     */
+    private final IndentationContext indentation;
 
     private boolean addedIndentation = false;
 
@@ -100,21 +95,18 @@ public class Difference {
         this.node = node;
         this.diffElements = diffElements;
         this.originalElements = nodeText.getElements();
-        this.indentation = NodeTextProvider.findIndentation(node);
+        this.indentation = new IndentationContext(NodeTextProvider.findIndentation(node));
     }
 
     /*
-     * Returns the indentation used after the last line break
+     * Returns the indentation used after the last line break, or the current indentation if there is no line break
      */
-    List<TextElement> processIndentation(List<TextElement> indentation, List<TextElement> prevElements) {
+    private List<TextElement> processIndentation(List<TextElement> prevElements) {
         TextElementList list = new TextElementList(prevElements);
         int eolIndex = list.findLast(TextElement::isNewline);
-        // Return "indentation" as is if no EOL element was found
-        if (eolIndex < 0) return indentation;
+        if (eolIndex < 0) return indentation.getCurrent();
         // Find consecutive space characters after the EOL element
-        indentation =
-                TextElementList.of(list.subList(eolIndex + 1, list.size())).takeWhile(TextElement::isWhiteSpace);
-        return indentation;
+        return TextElementList.of(list.subList(eolIndex + 1, list.size())).takeWhile(TextElement::isWhiteSpace);
     }
 
     /*
@@ -157,10 +149,6 @@ public class Difference {
         }
     }
 
-    private List<TextElement> indentationBlock() {
-        return IndentationCalculator.createIndentationBlock();
-    }
-
     private boolean isAfterLBrace(NodeText nodeText, int nodeTextIndex) {
         if (nodeTextIndex > 0 && nodeText.getTextElement(nodeTextIndex - 1).isToken(LBRACE)) {
             return true;
@@ -186,31 +174,16 @@ public class Difference {
      * [ ][ ]void[ ]m{}
      * }
      */
-    int considerEnforcingIndentation(NodeText nodeText, int nodeTextIndex) {
-        return considerIndentation(nodeText, nodeTextIndex, indentation.size());
+    private int considerEnforcingIndentation(NodeText nodeText, int nodeTextIndex) {
+        return IndentationCalculator.enforceIndentation(nodeText, nodeTextIndex, indentation.size());
     }
 
+    /*
+     * Removes the spaces and tabs before/after the position of the deleted element, when only spaces or tabs are written
+     * between the start of the line and this position. Otherwise, only those that follow the position are removed.
+     */
     private int considerRemovingIndentation(NodeText nodeText, int nodeTextIndex) {
-        return considerIndentation(nodeText, nodeTextIndex, 0);
-    }
-
-    private int considerIndentation(NodeText nodeText, int nodeTextIndex, int numberOfCharactersToPreserve) {
-        EnforcingIndentationContext enforcingIndentationContext =
-                defineEnforcingIndentationContext(nodeText, nodeTextIndex);
-        // the next position in the list (by default the current position)
-        int res = nodeTextIndex;
-        if (enforcingIndentationContext.extraCharacters > 0) {
-            int extraCharacters = enforcingIndentationContext.extraCharacters > numberOfCharactersToPreserve
-                    ? enforcingIndentationContext.extraCharacters - numberOfCharactersToPreserve
-                    : 0;
-            res = removeExtraCharacters(nodeText, enforcingIndentationContext.start, extraCharacters);
-            // The next position must take into account the indentation
-            res = extraCharacters > 0 ? res + numberOfCharactersToPreserve : res;
-        }
-        if (res < 0) {
-            throw new IllegalStateException();
-        }
-        return res;
+        return IndentationCalculator.enforceIndentation(nodeText, nodeTextIndex, 0);
     }
 
     private boolean isEnforcingIndentationActivable(RemovedGroup removedGroup) {
@@ -245,55 +218,6 @@ public class Difference {
     }
 
     /*
-     * This data structure class hold the starting position of the first whitespace char
-     * and the number of consecutive whitespace (or tab) characters
-     */
-    private class EnforcingIndentationContext {
-
-        int start;
-
-        int extraCharacters;
-
-        public EnforcingIndentationContext(int start) {
-            this(start, 0);
-        }
-
-        public EnforcingIndentationContext(int start, int extraCharacters) {
-            this.start = start;
-            this.extraCharacters = extraCharacters;
-        }
-    }
-
-    /**
-     * Remove excess white space after deleting element.
-     * @param nodeText Contains a list of elements to analyze
-     * @param nodeTextIndex Starting position in the input list
-     * @return The current position in the list of the elements
-     */
-    private int removeExtraCharacters(NodeText nodeText, int nodeTextIndex, int extraCharacters) {
-        int count = 0;
-        while (nodeTextIndex >= 0 && nodeTextIndex < nodeText.numberOfElements() && count < extraCharacters) {
-            nodeText.removeElement(nodeTextIndex);
-            count++;
-        }
-        return nodeTextIndex;
-    }
-
-    /**
-     * Starting at {@code nodeTextIndex} this method tries to determine how many contiguous spaces there are between
-     * the previous end of line and the next non whitespace (or tab) character
-     * @param nodeText List of elements to analyze
-     * @param nodeTextIndex Starting position in the input list
-     * @return EnforcingIndentationContext Data structure that hold the starting position of the first whitespace char and
-     * The number of consecutive whitespace (or tab) characters
-     */
-    private EnforcingIndentationContext defineEnforcingIndentationContext(NodeText nodeText, int startIndex) {
-        IndentationCalculator.EnforcingContext ctx =
-                IndentationCalculator.analyzeEnforcingContext(nodeText, startIndex);
-        return new EnforcingIndentationContext(ctx.getStartIndex(), ctx.getExtraCharacters());
-    }
-
-    /*
      * An element is considered inlined if, before the line break, there are nodes in the list of elements
      */
     private boolean isInlined(NodeText nodeText, int startIndex) {
@@ -311,13 +235,6 @@ public class Difference {
             }
         }
         return inlined;
-    }
-
-    /*
-     * Returns true if the indexed element is a space or a tab
-     */
-    private boolean isSpaceOrTabElement(NodeText nodeText, int i) {
-        return nodeText.getTextElement(i).isSpaceOrTab();
     }
 
     /**
@@ -440,9 +357,9 @@ public class Difference {
             } else if (diffElement.isAdded()) {
                 Added addedElement = (Added) diffElement;
                 if (addedElement.isIndent()) {
-                    addIndent();
+                    indentation.increase();
                 } else if (addedElement.isUnindent()) {
-                    removeIndent();
+                    indentation.decrease();
                 } else {
                     // A node that starts a line needs an indentation, because no original space is left to give it:
                     // for example "g();" added after "break;" at the end of a switch entry is aligned with "break;".
@@ -451,7 +368,7 @@ public class Difference {
                     if (addedElement.isChild()
                             && originalIndex > 0
                             && originalElements.get(originalIndex - 1).isNewline()) {
-                        originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                        originalIndex = adjustIndentation(nodeText, originalIndex, false);
                     }
                     nodeText.addElement(originalIndex, addedElement.toTextElement());
                     originalIndex++;
@@ -831,7 +748,6 @@ public class Difference {
                     // Remove remaining newline character if needed
                     if (nodeText.getTextElement(originalIndex).isNewline()) {
                         nodeText.removeElement(originalIndex);
-                        originalIndex = originalIndex > 0 ? originalIndex-- : 0;
                     }
                 }
             }
@@ -857,41 +773,6 @@ public class Difference {
      *         corresponding child node, both {@code diffIndex} and
      *         {@code originalIndex} advance.</li>
      *
-     *     <li><b>Unqualified generic type:</b> For
-     *         {@code List<String> names;}, the kept type can be represented
-     *         as one child while the original text contains separate tokens.
-     *         When the original element is the {@code List} identifier and
-     *         the kept child has type arguments, the generic-type branch
-     *         advances {@code diffIndex}, skips the three subsequent tokens
-     *         {@code <}, {@code String}, and {@code >}, and advances
-     *         {@code originalIndex} past the complete type. This description
-     *         applies to unqualified generic types, not fully qualified
-     *         generic types.</li>
-     *
-     *     <li><b>Generic type without following arguments:</b> For
-     *         {@code List names;}, the original {@code List} identifier is
-     *         followed by whitespace rather than {@code <}. The generic-type
-     *         token-counting helper must only be used when type arguments
-     *         actually follow the identifier, because otherwise it could
-     *         count whitespace and the next identifier as tokens to skip.</li>
-     *
-     *     <li><b>Fully qualified type:</b> For
-     *         {@code java.lang.Object value;}, the original text represents
-     *         the type using five tokens: {@code java}, {@code .},
-     *         {@code lang}, {@code .}, and {@code Object}. When the kept
-     *         difference element represents the fully qualified type as
-     *         one child, the corresponding branch advances
-     *         {@code diffIndex}, skips the four tokens following
-     *         {@code java}, and advances {@code originalIndex} past the
-     *         complete type.</li>
-     *
-     *     <li><b>Array type:</b> For {@code String[] values;}, when the
-     *         kept child represents an array type and the original element
-     *         is the {@code String} identifier, the array-specific helper
-     *         determines how many array-related tokens must be skipped.
-     *         The method then advances {@code diffIndex} and positions
-     *         {@code originalIndex} after the array type.</li>
-     *
      *     <li><b>Matching tokens:</b> For {@code int count;}, when the kept
      *         token and original token have the same token kind, both
      *         cursors advance.</li>
@@ -906,11 +787,6 @@ public class Difference {
      *         whitespace or indentation, {@code diffIndex} advances without
      *         consuming an original element.</li>
      * </ul>
-     *
-     * <p>Generic types, fully qualified types, and array types require special
-     * handling because one child in the difference sequence can correspond
-     * to multiple tokens in the original text. The corresponding helper
-     * methods calculate how many original tokens must be skipped.
      *
      * @param kept the difference element that should be retained
      * @param originalElement the current element in the original text
@@ -930,50 +806,15 @@ public class Difference {
             diffIndex++;
             originalIndex++;
         } else if (kept.isChild() && originalElementIsToken) {
-            if (originalElement.isWhiteSpaceOrComment()) {
-                originalIndex++;
-            } else if (originalElement.isIdentifier() && isNodeWithTypeArguments(kept)) {
-                diffIndex++;
-                // skip all token related to node with type argument declaration
-                // for example:
-                // List i : in this case originalElement is "List" and the next token is space. There is nothing to
-                // skip. in the originalElements list.
-                // List<String> i : in this case originalElement is "List" and the next token is
-                // "<" so we have to skip all the tokens which are used in the typed argument declaration
-                // [<][String][>](3 tokens) in the originalElements list.
-                // List<List<String>> i : in this case originalElement is "List" and the next
-                // token is "<" so we have to skip all the tokens which are used in the typed arguments declaration
-                // [<][List][<][String][>][>](6 tokens) in the originalElements list.
-                int step = getIndexToNextTokenElement((TokenTextElement) originalElement, 0);
-                originalIndex += step;
-                originalIndex++;
-            } else if (originalElement.isIdentifier() && isTypeWithFullyQualifiedName(kept)) {
-                diffIndex++;
-                // skip all token related to node with the fully qualified name
-                // for example:
-                // java.lang.Object is represented in originalElement as a list of tokens "java", ".", "lang", ".",
-                // "Object".
-                // So we have to skip 5 tokens.
-                int step = getIndexToNextTokenElement((TokenTextElement) originalElement, kept);
-                originalIndex += step;
-                // positioning on the next token
-                originalIndex++;
-            } else if ((originalElement.isIdentifier() || originalElement.isKeyword()) && isArrayType(kept)) {
-                int tokenToSkip =
-                        getIndexToNextTokenElementInArrayType((TokenTextElement) originalElement, getArrayLevel(kept));
-                diffIndex++;
-                originalIndex += tokenToSkip;
-                originalIndex++;
-            } else if (originalElement.isIdentifier()) {
-                originalIndex++;
-                diffIndex++;
-            } else if (kept.isPrimitiveType()) {
-                originalIndex++;
-                diffIndex++;
-            } else {
-                // original is a token so we keep it (for example an unexpected semicolon)
-                originalIndex++;
+            // An identifier or a primitive type is always in the text of a child. When it is not, this child is not the
+            // one of the source code: it has replaced it before the setup, which has left the tokens to the parent
+            if (originalElement.isIdentifier() || originalElement.isPrimitive()) {
+                throw new IllegalStateException("The tree was changed before the setup of the lexical preservation: \""
+                        + ((CsmChild) kept.getElement()).getChild() + "\" is not in the source code, where \""
+                        + originalElement.expand() + "\" is written");
             }
+            // The other tokens are kept: for example a space or an unexpected semicolon
+            originalIndex++;
         } else if (kept.isToken() && originalElementIsToken) {
             TokenTextElement originalTextToken = (TokenTextElement) originalElement;
             if (kept.getTokenType() == originalTextToken.getTokenKind()) {
@@ -1040,206 +881,6 @@ public class Difference {
         return previous < 0 || originalElements.get(previous).isNewline();
     }
 
-    /*
-     * Returns the array level if the DifferenceElement is a CsmChild representing an ArrayType else 0
-     */
-    private int getArrayLevel(DifferenceElement element) {
-        CsmElement csmElem = element.getElement();
-        if (isArrayType(element)) {
-            Node child = ((LexicalDifferenceCalculator.CsmChild) csmElem).getChild();
-            return ((ArrayType) child).getArrayLevel();
-        }
-        return 0;
-    }
-
-    /*
-     * Returns true if the DifferenceElement is a CsmChild representing an ArrayType
-     */
-    private boolean isArrayType(DifferenceElement element) {
-        CsmElement csmElem = element.getElement();
-        return csmElem instanceof LexicalDifferenceCalculator.CsmChild
-                && ((LexicalDifferenceCalculator.CsmChild) csmElem).getChild() instanceof ArrayType;
-    }
-
-    /*
-     * Returns true if the DifferenceElement is a CsmChild which represents a type with fully qualified name
-     */
-    private boolean isTypeWithFullyQualifiedName(DifferenceElement element) {
-        if (!element.isChild()) return false;
-        CsmChild child = (CsmChild) element.getElement();
-        if (!ClassOrInterfaceType.class.isAssignableFrom(child.getChild().getClass())) return false;
-        return ((ClassOrInterfaceType) child.getChild()).getScope().isPresent();
-    }
-
-    /*
-     * Returns true if the DifferenceElement is a CsmChild with type arguments
-     */
-    private boolean isNodeWithTypeArguments(DifferenceElement element) {
-        if (!element.isChild()) return false;
-        CsmChild child = (CsmChild) element.getElement();
-        if (!NodeWithTypeArguments.class.isAssignableFrom(child.getChild().getClass())) return false;
-        Optional<NodeList<Type>> typeArgs = ((NodeWithTypeArguments) child.getChild()).getTypeArguments();
-        return typeArgs.isPresent() && typeArgs.get().size() > 0;
-    }
-
-    /**
-     * Determines how many subsequent tokens in {@code originalElements}
-     * must be skipped to synchronize a fully qualified type represented
-     * by a single child in {@code diffElements}.
-     *
-     * <p>A fully qualified type is represented by multiple tokens in the
-     * original text, separated by dots, but as a single child in the
-     * difference sequence.
-     *
-     * <p>For example, {@code java.lang.Object} consists of five tokens:
-     * {@code java}, {@code .}, {@code lang}, {@code .}, and {@code Object}.
-     * When starting at {@code java}, this method returns 4 because the
-     * remaining four tokens must be skipped.
-     *
-     * <p>The method compares the original tokens with the name components
-     * of the fully qualified type. If the tokens do not match the expected
-     * sequence, it returns 0.
-     *
-     * @param element the current token in the original elements
-     * @param kept the difference element representing the fully qualified type
-     * @return the number of subsequent tokens to skip
-     */
-    private int getIndexToNextTokenElement(TokenTextElement element, DifferenceElement kept) {
-        // number of token to skip
-        int step = 0;
-        // verify if the DifferenceElement is a ClassOrInterfaceType with a fully qualified name
-        if (!isTypeWithFullyQualifiedName(kept)) return 0;
-        CsmChild child = (CsmChild) kept.getElement();
-        // split the type fully qualified node name to an array of tokens
-        String[] parts =
-                ((ClassOrInterfaceType) child.getChild()).getNameWithScope().split("\\.");
-        JavaToken token = element.getToken();
-        for (String part : parts) {
-            if (part.equals(token.asString())) {
-                // get 'dot' token
-                token = token.getNextToken().get();
-                if (!".".equals(token.asString())) break;
-                // get the next part
-                token = token.getNextToken().get();
-                step += 2;
-                continue;
-            }
-            // there is no match so we don't have token to skip
-            step = 0;
-            break;
-        }
-        return step;
-    }
-
-    /**
-     * Returns the number of subsequent tokens to skip in {@code originalElements}
-     * to synchronize it with {@code diffElements}.
-     *
-     * <p>Types represented as a single child in {@code diffElements} can consist
-     * of multiple tokens in {@code originalElements}. This method counts the
-     * tokens belonging to the generic type argument declaration, including
-     * whitespace encountered while traversing it.
-     *
-     * <p>The method tracks nested angle brackets: {@code <} increases the nesting
-     * level and {@code >} decreases it. Traversal ends when the nesting level
-     * returns to zero and the next token is not whitespace.
-     *
-     * <p>This method must only be called when a generic type argument declaration
-     * follows the current type identifier. For example, starting at {@code List}
-     * in {@code List<String>}, it returns 3 to skip {@code <}, {@code String},
-     * and {@code >}. It must not be used for {@code List i}: starting at
-     * {@code List} in that input would return 2, incorrectly skipping the
-     * whitespace and the identifier {@code i}.
-     *
-     * <p>For {@code List<List<String>>}, starting at the first {@code List},
-     * it returns 6 to skip {@code <}, {@code List}, {@code <}, {@code String},
-     * {@code >}, and {@code >}.
-     *
-     * @param element the current token in the original elements
-     * @param nestedDiamondOperator the current angle-bracket nesting level
-     * @return the number of subsequent tokens to skip
-     */
-    private int getIndexToNextTokenElement(TokenTextElement element, int nestedDiamondOperator) {
-        // number of token to skip
-        int step = 0;
-        Optional<JavaToken> next = element.getToken().getNextToken();
-        if (!next.isPresent()) return step;
-        // because there is a token, first we need to increment the number of token to skip
-        step++;
-        // manage nested diamond operators by incrementing the level on LT token and decrementing on GT
-        JavaToken nextToken = next.get();
-        Kind kind = Kind.valueOf(nextToken.getKind());
-        if (isDiamondOperator(kind)) {
-            if (Kind.GT.equals(kind)) nestedDiamondOperator--;
-            else nestedDiamondOperator++;
-        }
-        // manage the fact where the first token is not a diamond operator but a whitespace
-        // and the end of the token sequence to skip
-        // for example in this declaration List <String> a;
-        if (nestedDiamondOperator == 0 && !nextToken.getCategory().isWhitespace()) return step;
-        // recursively analyze token to skip
-        return step += getIndexToNextTokenElement(new TokenTextElement(nextToken), nestedDiamondOperator);
-    }
-
-    /**
-     * Determines how many subsequent tokens in the original elements must
-     * be skipped to move past an array type declaration.
-     *
-     * The original NodeText represents array dimensions using individual
-     * bracket tokens, while the corresponding difference element can
-     * represent the entire array type as a single child.
-     *
-     * The method tracks the remaining array dimensions by decrementing
-     * {@code arrayLevel} whenever a closing square bracket ({@code ]})
-     * is encountered. It continues counting tokens until all dimensions
-     * have been traversed.
-     *
-     * Whitespace between the type and its array brackets is also counted.
-     *
-     * For example, when processing {@code int[]}, starting at {@code int},
-     * the method counts the opening and closing bracket tokens and returns 2.
-     * For {@code int[][]}, it continues until both dimensions have been
-     * traversed.
-     *
-     * @param element the current token in the original elements
-     * @param arrayLevel the number of array dimensions to traverse
-     * @return the number of subsequent tokens to skip
-     */
-    private int getIndexToNextTokenElementInArrayType(TokenTextElement element, int arrayLevel) {
-        // number of token to skip
-        int step = 0;
-        Optional<JavaToken> next = element.getToken().getNextToken();
-        if (!next.isPresent()) return step;
-        // because there is a token, first we need to increment the number of token to skip
-        step++;
-        // manage array Level by decrementing the level on right bracket token
-        JavaToken nextToken = next.get();
-        Kind kind = Kind.valueOf(nextToken.getKind());
-        if (isBracket(kind)) {
-            if (Kind.RBRACKET.equals(kind)) arrayLevel--;
-        }
-        // manage the fact where the first token is not a diamond operator but a whitespace
-        // and the end of the token sequence to skip
-        // for example in this declaration int [] a;
-        if (arrayLevel == 0 && !nextToken.getCategory().isWhitespace()) return step;
-        // recursively analyze token to skip
-        return step += getIndexToNextTokenElementInArrayType(new TokenTextElement(nextToken), arrayLevel);
-    }
-
-    /*
-     * Returns true if the token is possibly a diamond operator
-     */
-    private boolean isDiamondOperator(Kind kind) {
-        return Kind.GT.equals(kind) || Kind.LT.equals(kind);
-    }
-
-    /*
-     * Returns true if the token is a bracket
-     */
-    private boolean isBracket(Kind kind) {
-        return Kind.LBRACKET.equals(kind) || Kind.RBRACKET.equals(kind);
-    }
-
     private boolean nextIsRightBrace(int index) {
         List<TextElement> elements = originalElements.subList(index, originalElements.size());
         for (TextElement element : elements) {
@@ -1248,18 +889,6 @@ public class Difference {
             }
         }
         return false;
-    }
-
-    private void addIndent() {
-        for (int i = 0; i < IndentationConstants.STANDARD_INDENTATION_SIZE; i++) {
-            indentation.add(new TokenTextElement(GeneratedJavaParserConstants.SPACE));
-        }
-    }
-
-    private void removeIndent() {
-        for (int i = 0; i < IndentationConstants.STANDARD_INDENTATION_SIZE && !indentation.isEmpty(); i++) {
-            indentation.remove(indentation.size() - 1);
-        }
     }
 
     /**
@@ -1287,13 +916,13 @@ public class Difference {
      */
     private void applyAddedDiffElement(Added added) {
         if (added.isIndent()) {
-            addIndent();
+            indentation.increase();
             addedIndentation = true;
             diffIndex++;
             return;
         }
         if (added.isUnindent()) {
-            removeIndent();
+            indentation.decrease();
             addedIndentation = false;
             diffIndex++;
             return;
@@ -1303,8 +932,7 @@ public class Difference {
         boolean isPreviousElementNewline =
                 (originalIndex > 0) && originalElements.get(originalIndex - 1).isNewline();
         if (isPreviousElementNewline) {
-            List<TextElement> elements =
-                    processIndentation(indentation, originalElements.subList(0, originalIndex - 1));
+            List<TextElement> elements = processIndentation(originalElements.subList(0, originalIndex - 1));
             boolean nextIsRightBrace = nextIsRightBrace(originalIndex);
             for (TextElement e : elements) {
                 if (!nextIsRightBrace
@@ -1328,7 +956,7 @@ public class Difference {
                 originalElements.remove(originalIndex - 2);
                 originalIndex--;
             }
-            for (TextElement e : processIndentation(indentation, originalElements.subList(0, originalIndex - 1))) {
+            for (TextElement e : processIndentation(originalElements.subList(0, originalIndex - 1))) {
                 nodeText.addElement(originalIndex++, e);
             }
             // Indentation is painful...
@@ -1337,7 +965,7 @@ public class Difference {
             // not there, so when adding new elements we force it. However if the indentation has been
             // inserted by us in this transformation we do not want to insert it again
             if (!addedIndentation) {
-                for (TextElement e : indentationBlock()) {
+                for (TextElement e : IndentationCalculator.createIndentationBlock()) {
                     nodeText.addElement(originalIndex++, e);
                 }
             }
@@ -1368,7 +996,7 @@ public class Difference {
                 // Defer originalIndex increment
                 nodeText.addElement(originalIndex, addedTextElement);
                 // We want to adjust the indentation while considering the new element that we added
-                originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                originalIndex = adjustIndentation(nodeText, originalIndex, false);
                 // Now we can increment
                 originalIndex++;
             } else if (currentIsNewline && previousIsAComment) {
@@ -1380,7 +1008,7 @@ public class Difference {
                 // Insert after the new line which follows this comment.
                 originalIndex++;
                 // We want to adjust the indentation while considering the new element that we added
-                originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                originalIndex = adjustIndentation(nodeText, originalIndex, false);
                 // Defer originalIndex increment
                 nodeText.addElement(originalIndex, addedTextElement);
                 // Now we can increment.
@@ -1402,7 +1030,7 @@ public class Difference {
                     originalIndex++;
                     // We want to adjust the indentation while considering the new element that we
                     // added
-                    originalIndex = adjustIndentation(indentation, nodeText, originalIndex, false);
+                    originalIndex = adjustIndentation(nodeText, originalIndex, false);
                 }
                 nodeText.addElement(originalIndex, addedTextElement);
                 originalIndex++;
@@ -1416,7 +1044,7 @@ public class Difference {
             boolean nextIsRightBrace = nextIsRightBrace(originalIndex);
             boolean nextIsNewLine = originalElements.get(originalIndex).isNewline();
             if ((!nextIsNewLine && !nextIsRightBrace) || followedByUnindent) {
-                originalIndex = adjustIndentation(indentation, nodeText, originalIndex, followedByUnindent);
+                originalIndex = adjustIndentation(nodeText, originalIndex, followedByUnindent);
             }
         }
         diffIndex++;
@@ -1432,10 +1060,13 @@ public class Difference {
                 && diffElements.get(nextIndexValue).getElement() instanceof CsmUnindent;
     }
 
-    private int adjustIndentation(
-            List<TextElement> indentation, NodeText nodeText, int nodeTextIndex, boolean followedByUnindent) {
+    /*
+     * Writes the missing indentation of the line that starts at the given index, one level less in front of a right brace
+     * or of an unindentation. Returns the index that follows this indentation.
+     */
+    private int adjustIndentation(NodeText nodeText, int nodeTextIndex, boolean followedByUnindent) {
         List<TextElement> indentationAdj =
-                processIndentation(indentation, nodeText.getElements().subList(0, nodeTextIndex - 1));
+                processIndentation(nodeText.getElements().subList(0, nodeTextIndex - 1));
         if (nodeTextIndex < nodeText.numberOfElements()
                 && nodeText.getTextElement(nodeTextIndex).isToken(RBRACE)) {
             indentationAdj = indentationAdj.subList(
