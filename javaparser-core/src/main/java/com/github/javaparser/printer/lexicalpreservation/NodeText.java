@@ -330,18 +330,16 @@ class NodeText {
     }
 
     /**
-     * Returns the text of the clone of the node: the same elements, except the children, which are the cloned ones.
+     * Returns the text of the clone of the node: the same elements, except the children and the comments, which are the
+     * cloned ones.
      *
-     * @param clones gives the clone of a child
+     * @param clones gives the clone of a node
      * @return the text of the clone
      */
     NodeText copyForClone(UnaryOperator<Node> clones) {
         List<TextElement> copy = new ArrayList<>(elements.size());
         for (TextElement element : elements.toList()) {
-            copy.add(
-                    element instanceof ChildTextElement
-                            ? new ChildTextElement(clones.apply(((ChildTextElement) element).getChild()))
-                            : element);
+            copy.add(element.copyForClone(clones));
         }
         return new NodeText(copy);
     }

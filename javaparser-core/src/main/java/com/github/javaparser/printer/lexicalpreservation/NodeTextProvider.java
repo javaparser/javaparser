@@ -21,7 +21,6 @@
 package com.github.javaparser.printer.lexicalpreservation;
 
 import static com.github.javaparser.GeneratedJavaParserConstants.*;
-import static com.github.javaparser.TokenTypes.eolTokenKind;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Modifier;
@@ -144,7 +143,8 @@ class NodeTextProvider {
         }
         for (Node next = remainingChildren.remove(); next != child; next = remainingChildren.remove()) {
             if (next instanceof Comment) {
-                insertOrphanComment((Comment) next, nodeText, nodeText.numberOfElements(), indentation, lineSeparator);
+                CommentWriter.insertLine(
+                        nodeText, nodeText.numberOfElements(), (Comment) next, indentation, lineSeparator);
             }
         }
     }
@@ -170,21 +170,8 @@ class NodeTextProvider {
                         nodeText.addElement(braceIndex++, space);
                     }
                 }
-                insertOrphanComment((Comment) remaining, nodeText, braceIndex, indentation, lineSeparator);
+                CommentWriter.insertLine(nodeText, braceIndex, (Comment) remaining, indentation, lineSeparator);
             }
-        }
-    }
-
-    /*
-     * Inserts an orphan comment at the given index, followed by an end of line and by the indentation of the next line.
-     * Like in the text of a parsed node, the comment is a child, with a text of its own.
-     */
-    private static void insertOrphanComment(
-            Comment comment, NodeText nodeText, int index, List<TextElement> indentation, LineSeparator lineSeparator) {
-        nodeText.addChild(index++, comment);
-        nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
-        for (TextElement space : indentation) {
-            nodeText.addElement(index++, space);
         }
     }
 
@@ -265,11 +252,9 @@ class NodeTextProvider {
         // The comment of a node is written in the text of its container. A compilation unit has none, so its comment is
         // written at the beginning of its own text, on its own line
         if (node instanceof CompilationUnit) {
-            node.getComment().ifPresent(comment -> {
-                calculatedSyntaxModel.elements.add(
-                        0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
-                calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
-            });
+            node.getComment()
+                    .ifPresent(comment ->
+                            CommentWriter.insert(nodeText, 0, comment, Collections.emptyList(), lineSeparator));
         }
         List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
         for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {

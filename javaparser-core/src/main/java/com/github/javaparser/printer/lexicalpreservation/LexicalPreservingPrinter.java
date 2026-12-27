@@ -26,6 +26,7 @@ import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toList;
 
 import com.github.javaparser.JavaToken;
+import com.github.javaparser.Position;
 import com.github.javaparser.Range;
 import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Node;
@@ -206,7 +207,7 @@ public class LexicalPreservingPrinter {
          *   }
          */
         private void addComment(Node node, Comment comment) {
-            NodeText nodeText = textAround(node);
+            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(containerOf(node));
             // A node without container has its comment at the beginning of its own text
             int index = node.getParentNode().isPresent() ? nodeText.findChild(node) : 0;
             CommentWriter.insert(
@@ -221,86 +222,61 @@ public class LexicalPreservingPrinter {
          * Removes a comment of a node, or an orphan comment that the node contains.
          */
         private void removeComment(Node node, Comment comment) {
-            NodeText nodeText = textAround(node);
             // An orphan comment is in the text of the node that contains it
-            if (comment.isOrphan()) {
-                nodeText = NodeTextProvider.getOrCreateNodeText(node);
-            }
-            nodeText = CommentFinder.findTextOfComment(comment, nodeText);
-            Pair<Integer, Integer> indexAndCount = CommentFinder.getIndexAndCountOfCommentTokens(comment, nodeText);
-            CommentWriter.remove(nodeText, indexAndCount.a, indexAndCount.b);
+            Node container = comment.isOrphan() ? node : containerOf(node);
+            // Nothing to do when the comment is no longer written, for example because it was removed with another node
+            CommentFinder.findTextOfComment(comment, container)
+                    .ifPresent(nodeText -> CommentWriter.remove(nodeText, nodeText.findChild(comment)));
         }
 
         /*
          * Writes a comment in place of the old one.
          */
         private void replaceComment(Node node, Comment oldComment, Comment newComment) {
-            NodeText nodeText = CommentFinder.findTextOfComment(oldComment, textAround(node));
-            List<TokenTextElement> oldTokens = CommentFinder.findTokenTextElementForComment(oldComment, nodeText);
-            // Only a Markdown comment may have several tokens
-            if (oldTokens.isEmpty() || (oldTokens.size() > 1 && !oldComment.isMarkdownComment())) {
-                throw new IllegalStateException("The matching comment to be replaced could not be found");
-            }
-            int index = indexOfFirst(oldTokens, nodeText);
+            NodeText nodeText = CommentFinder.findTextOfComment(oldComment, containerOf(node))
+                    .orElseThrow(
+                            () -> new IllegalStateException("The matching comment to be replaced could not be found"));
+            int index = nodeText.findChild(oldComment);
             // A line comment would swallow the code that follows on the line, so it is written like an added one: in
             // front of the node, with an end of line
             if ((newComment.isLineComment() || newComment.isMarkdownComment())
-                    && isFollowedByCode(index + oldTokens.size(), nodeText)) {
+                    && isFollowedByCode(index + 1, nodeText)) {
                 removeComment(node, oldComment);
                 addComment(node, newComment);
                 return;
             }
-            CommentWriter.replace(nodeText, index, oldTokens.size(), newComment, indentationInFrontOf(index, nodeText));
+            CommentWriter.replace(nodeText, index, newComment, indentationInFrontOf(index, nodeText));
         }
 
         /*
-         * Writes the new content of a comment in place of the old one, which the comment still has at this point: its
-         * tokens are searched by their content.
+         * Writes the text of a comment again, with its new content.
          */
         private void changeContent(Comment comment, String newContent) {
-            Node commentedNode = comment.getCommentedNode().orElse(null);
-            // An orphan comment has a text of its own. Another comment is in the text of the container of its node.
-            // A node without container, like a compilation unit, has its comment in its own text
-            Node textOwner = commentedNode == null
-                    ? comment
-                    : commentedNode.getParentNode().orElse(commentedNode);
             // Without text yet, there is nothing to change: the comment will be written with its new content
-            if (!isAvailableOn(textOwner)) {
-                return;
+            if (isAvailableOn(comment)) {
+                CommentWriter.write(comment, newContent, indentationOf(comment));
             }
-            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(textOwner);
-            if (commentedNode != null) {
-                nodeText = CommentFinder.findTextOfComment(comment, nodeText);
-            }
-            List<TokenTextElement> tokens = CommentFinder.findTokenTextElementForComment(comment, nodeText);
-            if (tokens.isEmpty()) {
-                return;
-            }
-            int index = indexOfFirst(tokens, nodeText);
-            // The text of an orphan comment starts with the comment, so its indentation is in the text of its container
-            List<TextElement> indentation = commentedNode == null
-                    ? NodeTextProvider.findIndentation(comment)
-                    : indentationInFrontOf(index, nodeText);
-            // The copy has the range of the comment, so its tokens can be found again
-            Comment newComment = comment.clone().setContent(newContent);
-            CommentWriter.replace(nodeText, index, tokens.size(), newComment, indentation);
         }
 
         /*
-         * Returns the text where the comment of a node is expected: the one of its container, or its own text when it
-         * has no container.
+         * Returns the indentation of the line where a comment is written, or no indentation if it is not written.
          */
-        private NodeText textAround(Node node) {
-            return NodeTextProvider.getOrCreateNodeText(node.getParentNode().orElse(node));
+        private List<TextElement> indentationOf(Comment comment) {
+            Node commentedNode = comment.getCommentedNode().orElse(null);
+            if (commentedNode == null) {
+                return NodeTextProvider.findIndentation(comment);
+            }
+            return CommentFinder.findTextOfComment(comment, containerOf(commentedNode))
+                    .map(nodeText -> indentationInFrontOf(nodeText.findChild(comment), nodeText))
+                    .orElse(Collections.emptyList());
         }
 
         /*
-         * Returns the index of the first of the given tokens. It is searched by identity, because other comments may
-         * have equal tokens.
+         * Returns the node whose text is expected to contain the comment of the given node: its parent, or itself when it
+         * has no parent, like a compilation unit.
          */
-        private int indexOfFirst(List<TokenTextElement> tokens, NodeText nodeText) {
-            TokenTextElement firstToken = tokens.get(0);
-            return nodeText.findElement(element -> element == firstToken);
+        private Node containerOf(Node node) {
+            return node.getParentNode().orElse(node);
         }
 
         /*
@@ -370,6 +346,10 @@ public class LexicalPreservingPrinter {
         // range of interest and ignore all other branches
         root.getTokenRange().ifPresent(rootTokenRange -> {
             WrittenTypes writtenTypes = new WrittenTypes(root);
+            Map<Position, Comment> attachedComments = attachedCommentsByPosition(root);
+            // The attached comments written in the text of each node
+            Map<Node, List<Comment>> commentsByNode = new IdentityHashMap<>();
+            Comment comment = null;
             for (JavaToken token : rootTokenRange) {
                 Range tokenRange =
                         token.getRange().orElseThrow(() -> new RuntimeException("Token without range: " + token));
@@ -377,10 +357,19 @@ public class LexicalPreservingPrinter {
                         root.findByRange(tokenRange)
                                 .orElseThrow(() -> new RuntimeException("Token without node owning it: " + token)),
                         tokenRange);
-                if (!tokensByNode.containsKey(owner)) {
-                    tokensByNode.put(owner, new LinkedList<>());
+                // A Markdown comment has several tokens, including ends of line and indentations: they are recognized
+                // by their position in the comment, not by their kind
+                if (comment == null || !comment.getRange().get().contains(tokenRange)) {
+                    comment = attachedComments.get(tokenRange.begin);
+                    if (comment != null) {
+                        commentsByNode
+                                .computeIfAbsent(owner, k -> new ArrayList<>())
+                                .add(comment);
+                    }
                 }
-                tokensByNode.get(owner).add(token);
+                tokensByNode
+                        .computeIfAbsent(comment == null ? owner : comment, k -> new LinkedList<>())
+                        .add(token);
             }
             // Now that we know the tokens we use them to create the initial NodeText for each node
             new TreeVisitor() {
@@ -388,11 +377,29 @@ public class LexicalPreservingPrinter {
                 @Override
                 public void process(Node node) {
                     if (!node.isPhantom() || writtenTypes.contains(node)) {
-                        storeInitialTextForOneNode(node, tokensByNode.get(node), writtenTypes.textChildren(node));
+                        List<Node> children = writtenTypes.textChildren(node);
+                        // The attached comments are not children of a node in the tree, so they are not visited
+                        for (Comment attached : commentsByNode.getOrDefault(node, Collections.emptyList())) {
+                            storeInitialTextForOneNode(attached, tokensByNode.get(attached), Collections.emptyList());
+                            children.add(attached);
+                        }
+                        storeInitialTextForOneNode(node, tokensByNode.get(node), children);
                     }
                 }
             }.visitBreadthFirst(root);
         });
+    }
+
+    /*
+     * Returns the comments attached to the nodes of the tree, by the position of their first token.
+     */
+    private static Map<Position, Comment> attachedCommentsByPosition(Node root) {
+        Map<Position, Comment> comments = new HashMap<>();
+        // The copies of a type written once may have copies of its comment: the first one is kept
+        root.walk(node -> node.getComment()
+                .filter(Node::hasRange)
+                .ifPresent(comment -> comments.putIfAbsent(comment.getBegin().get(), comment)));
+        return comments;
     }
 
     /**
@@ -508,7 +515,9 @@ public class LexicalPreservingPrinter {
             if (!child.hasRange()) {
                 throw new RuntimeException("Range not present on node " + child);
             }
-            elements.add(new Pair<>(child.getRange().get(), new ChildTextElement(child)));
+            TextElement element =
+                    child instanceof Comment ? new CommentTextElement((Comment) child) : new ChildTextElement(child);
+            elements.add(new Pair<>(child.getRange().get(), element));
         }
         for (JavaToken token : nodeTokens) {
             elements.add(new Pair<>(token.getRange().get(), new TokenTextElement(token)));

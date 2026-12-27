@@ -179,6 +179,9 @@ class TextElementIteratorsFactory {
             NodeText textForChild = childTextElement.getNodeTextForWrappedNode();
             return reverseIterator(textForChild);
         }
+        if (textElement instanceof CommentTextElement) {
+            return reverseIterator(((CommentTextElement) textElement).getNodeTextForWrappedNode());
+        }
         throw new IllegalArgumentException();
     }
 

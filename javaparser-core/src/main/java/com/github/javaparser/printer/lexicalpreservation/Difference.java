@@ -537,10 +537,10 @@ public class Difference {
      *         Processing continues at the same {@code originalIndex} and
      *         with the same {@code diffIndex}.</li>
      *
-     *     <li><b>Comments:</b> A comment represented as a child element
-     *         can be preserved by the child-removal logic. A comment
-     *         represented as a token is removed only if it is the comment
-     *         of the removed child.</li>
+     *     <li><b>Other comments:</b> A comment that is not the one of the
+     *         removed child is preserved. {@code diffIndex} advances if the
+     *         removal represents a whitespace, an indentation or an
+     *         unindentation, {@code originalIndex} advances otherwise.</li>
      *
      *     <li><b>Matching tokens:</b> When a removed token matches the
      *         original token kind, the original token is removed and
@@ -559,9 +559,9 @@ public class Difference {
      *         {@code diffIndex} without removing that original element.</li>
      *
      *     <li><b>Preserving original whitespace:</b> When the original
-     *         element is whitespace or a comment represented by a token,
-     *         {@code originalIndex} advances to preserve it. If the removal
-     *         represents a newline, {@code diffIndex} can also advance.</li>
+     *         element is whitespace, {@code originalIndex} advances to
+     *         preserve it. If the removal represents a newline,
+     *         {@code diffIndex} can also advance.</li>
      * </ul>
      *
      * <p>Cursor advancement depends on the branch being executed. Removing
@@ -591,95 +591,81 @@ public class Difference {
             boolean originalElementIsChild,
             boolean originalElementIsToken) {
         if (removed.isChild() && originalElementIsChild) {
-            ChildTextElement originalElementChild = (ChildTextElement) originalElement;
-            if (originalElementChild.isComment()) {
-                // We expected to remove a proper node but we found a comment in between.
-                // If the comment is associated to the node we want to remove we remove it as well, otherwise we keep it
-                Comment comment = (Comment) originalElementChild.getChild();
-                if (!comment.isOrphan()
-                        && comment.getCommentedNode().isPresent()
-                        && comment.getCommentedNode().get().equals(removed.getChild())) {
-                    nodeText.removeElement(originalIndex);
-                } else {
-                    originalIndex++;
+            // If we delete the first element, it is possible that there is an indentation to be deleted which is
+            // stored in the parent node.
+            NodeText parentNodeText = new NodeText();
+            List<TextElement> indentationTokens = new ArrayList<>();
+            if (originalIndex == 0 && removed.getChild().getParentNode().isPresent()) {
+                Node startingNodeForFindingIndentation = removed.getChild();
+                Node parentNode = removed.getChild().getParentNode().get();
+                parentNodeText = NodeTextProvider.getOrCreateNodeText(parentNode);
+                // If we are trying to delete the first element of a node and that node is also the first element of
+                // the parent node, we need to look for the grandfather node which logically contains the
+                // indentation characters.
+                // This is the case, for example, when trying to delete an annotation positioned on a method
+                // declaration.
+                // The token corresponding to the annotation is the first element of the annotation node
+                // and it is also the first element of the parent node (MethodDeclaration),
+                // so the previous indentation is defined in the parent node of the method declaration.
+                if (!parentNodeText.getElements().isEmpty()
+                        && parentNode.getParentNode().isPresent()
+                        && parentNodeText.getTextElement(0).equals(nodeText.getTextElement(originalIndex))) {
+                    startingNodeForFindingIndentation = parentNode;
+                    parentNodeText = NodeTextProvider.getOrCreateNodeText(
+                            parentNode.getParentNode().get());
                 }
-            } else {
-                // If we delete the first element, it is possible that there is an indentation to be deleted which is
-                // stored in the parent node.
-                NodeText parentNodeText = new NodeText();
-                List<TextElement> indentationTokens = new ArrayList<>();
-                if (originalIndex == 0 && removed.getChild().getParentNode().isPresent()) {
-                    Node startingNodeForFindingIndentation = removed.getChild();
-                    Node parentNode = removed.getChild().getParentNode().get();
-                    parentNodeText = NodeTextProvider.getOrCreateNodeText(parentNode);
-                    // If we are trying to delete the first element of a node and that node is also the first element of
-                    // the parent node, we need to look for the grandfather node which logically contains the
-                    // indentation characters.
-                    // This is the case, for example, when trying to delete an annotation positioned on a method
-                    // declaration.
-                    // The token corresponding to the annotation is the first element of the annotation node
-                    // and it is also the first element of the parent node (MethodDeclaration),
-                    // so the previous indentation is defined in the parent node of the method declaration.
-                    if (!parentNodeText.getElements().isEmpty()
-                            && parentNode.getParentNode().isPresent()
-                            && parentNodeText.getTextElement(0).equals(nodeText.getTextElement(originalIndex))) {
-                        startingNodeForFindingIndentation = parentNode;
-                        parentNodeText = NodeTextProvider.getOrCreateNodeText(
-                                parentNode.getParentNode().get());
-                    }
-                    indentationTokens = NodeTextProvider.findIndentation(startingNodeForFindingIndentation);
-                }
-                nodeText.removeElement(originalIndex);
-                removeCommentAtTheEndOfTheLine(removed.getChild());
-                // When we don't try to remove a complete line
-                // and removing the element is not the first action of a replacement (removal followed by addition)
-                // (in the latter case we keep the indentation)
-                // then we want to enforce the indentation.
-                if (isEnforcingIndentationActivable(removedGroup)) {
-                    // Since the element has been deleted we try to start the analysis from the element following the
-                    // one that was deleted
-                    originalIndex = considerEnforcingIndentation(nodeText, originalIndex);
-                }
-                // If in front we have one space and before also we had space let's drop one space
-                if (originalElements.size() > originalIndex && originalIndex > 0) {
-                    if (originalElements.get(originalIndex).isWhiteSpace()
-                            && originalElements.get(originalIndex - 1).isWhiteSpace()) {
-                        // However we do not want to do that when we are about to adding or removing elements
-                        // The intention is not very clear maybe it should clarify this with examples!
-                        // Are we to understand that we can only do this if there is a single modification to process
-                        // OR or if the next change is to keep the element
-                        if ((diffIndex + 1) == diffElements.size()
-                                || (diffElements.get(diffIndex + 1).isKept())) {
-                            originalElements.remove(originalIndex--);
-                        }
-                    }
-                }
-                // We need to know if, in the original list of elements, the deleted child node is immediately followed
-                // by the same comment.
-                // If so, it should also be deleted.
-                if (isFollowedByComment(originalIndex, originalElements)) {
-                    int indexOfNextComment = posOfNextComment(originalIndex, originalElements);
-                    removeElements(originalIndex, indexOfNextComment, originalElements);
-                }
-                if (isRemovingIndentationActivable(removedGroup)) {
-                    // Since the element has been deleted we try to start the analysis from the previous element
-                    originalIndex = considerRemovingIndentation(nodeText, originalIndex);
-                    // If we delete the first element, it is possible that there is an indentation
-                    // to be deleted which is stored in the parent node.
-                    // We don't want to remove indentation when the node to remove is not the only
-                    // node in the line (if there are other nodes before the next character
-                    // indicating the end of line).
-                    // This is for example the case when we want to delete an annotation declared on
-                    // the same line as a method declaration.
-                    if (originalIndex == 0 && !indentationTokens.isEmpty() && !isInlined(nodeText, originalIndex)) {
-                        for (TextElement indentationToken : indentationTokens) {
-                            parentNodeText.removeElement(
-                                    parentNodeText.findElement(indentationToken.and(indentationToken.matchByRange())));
-                        }
-                    }
-                }
-                diffIndex++;
+                indentationTokens = NodeTextProvider.findIndentation(startingNodeForFindingIndentation);
             }
+            nodeText.removeElement(originalIndex);
+            removeCommentAtTheEndOfTheLine(removed.getChild());
+            // When we don't try to remove a complete line
+            // and removing the element is not the first action of a replacement (removal followed by addition)
+            // (in the latter case we keep the indentation)
+            // then we want to enforce the indentation.
+            if (isEnforcingIndentationActivable(removedGroup)) {
+                // Since the element has been deleted we try to start the analysis from the element following the
+                // one that was deleted
+                originalIndex = considerEnforcingIndentation(nodeText, originalIndex);
+            }
+            // If in front we have one space and before also we had space let's drop one space
+            if (originalElements.size() > originalIndex && originalIndex > 0) {
+                if (originalElements.get(originalIndex).isWhiteSpace()
+                        && originalElements.get(originalIndex - 1).isWhiteSpace()) {
+                    // However we do not want to do that when we are about to adding or removing elements
+                    // The intention is not very clear maybe it should clarify this with examples!
+                    // Are we to understand that we can only do this if there is a single modification to process
+                    // OR or if the next change is to keep the element
+                    if ((diffIndex + 1) == diffElements.size()
+                            || (diffElements.get(diffIndex + 1).isKept())) {
+                        originalElements.remove(originalIndex--);
+                    }
+                }
+            }
+            // We need to know if, in the original list of elements, the deleted child node is immediately followed
+            // by the same comment.
+            // If so, it should also be deleted.
+            if (isFollowedByComment(originalIndex, originalElements)) {
+                int indexOfNextComment = posOfNextComment(originalIndex, originalElements);
+                removeElements(originalIndex, indexOfNextComment, originalElements);
+            }
+            if (isRemovingIndentationActivable(removedGroup)) {
+                // Since the element has been deleted we try to start the analysis from the previous element
+                originalIndex = considerRemovingIndentation(nodeText, originalIndex);
+                // If we delete the first element, it is possible that there is an indentation
+                // to be deleted which is stored in the parent node.
+                // We don't want to remove indentation when the node to remove is not the only
+                // node in the line (if there are other nodes before the next character
+                // indicating the end of line).
+                // This is for example the case when we want to delete an annotation declared on
+                // the same line as a method declaration.
+                if (originalIndex == 0 && !indentationTokens.isEmpty() && !isInlined(nodeText, originalIndex)) {
+                    for (TextElement indentationToken : indentationTokens) {
+                        parentNodeText.removeElement(
+                                parentNodeText.findElement(indentationToken.and(indentationToken.matchByRange())));
+                    }
+                }
+            }
+            diffIndex++;
         } else if (removed.isChild() && isCommentOf(removed.getChild(), originalElement)) {
             // removing the comment first
             nodeText.removeElement(originalIndex);
@@ -706,10 +692,17 @@ public class Difference {
                 && originalElement.isSpaceOrTab()) {
             // remove the current space
             nodeText.removeElement(originalIndex);
-        } else if (removed.getElement() instanceof CsmIndent && isCommentOfNextRemovedNode(originalElement)) {
-            // The comment is removed with its node
-            diffIndex++;
-        } else if (originalElementIsToken && originalElement.isWhiteSpaceOrComment()) {
+        } else if (originalElement.isComment()) {
+            // The comment is not the one of a removed node, or its node is removed later: it is not removed here. The
+            // model does not describe it, so a white space of the model is not searched after it
+            if (removed.isWhiteSpace()
+                    || removed.getElement() instanceof CsmIndent
+                    || removed.getElement() instanceof CsmUnindent) {
+                diffIndex++;
+            } else {
+                originalIndex++;
+            }
+        } else if (originalElementIsToken && originalElement.isWhiteSpace()) {
             originalIndex++;
             // skip the newline token which may be generated unnecessarily by the concrete syntax pattern
             if (removed.isNewLine()) {
@@ -752,8 +745,7 @@ public class Difference {
 
     /*
      * Removes the comment of a node that has just been removed, and the spaces in front of it, when the comment is written
-     * further on the same line: for example after the comma in "B, // b". A comment without range is ignored, because it
-     * cannot be distinguished from the comment of another node.
+     * further on the same line: for example after the comma in "B, // b".
      */
     private void removeCommentAtTheEndOfTheLine(Node removedNode) {
         removeCommentAtTheEndOfTheLine(removedNode, node, nodeText, originalIndex);
@@ -770,7 +762,7 @@ public class Difference {
         int index = startIndex;
         while (index < elements.size() && !elements.get(index).isNewline()) {
             TextElement element = elements.get(index);
-            if (element.getRange().isPresent() && isCommentOf(removedNode, element)) {
+            if (isCommentOf(removedNode, element)) {
                 containerText.removeElement(index);
                 // The spaces between the node and its comment are removed too
                 while (index > startIndex && elements.get(index - 1).isSpaceOrTab()) {
@@ -1020,28 +1012,10 @@ public class Difference {
     }
 
     /*
-     * Returns true if the given element is the comment, or a line of the comment, of the next node to remove.
-     */
-    private boolean isCommentOfNextRemovedNode(TextElement element) {
-        return diffElements.subList(diffIndex, diffElements.size()).stream()
-                .filter(diffElement -> diffElement.isRemoved() && diffElement.isChild())
-                .findFirst()
-                .filter(diffElement -> isCommentOf(((Removed) diffElement).getChild(), element))
-                .isPresent();
-    }
-
-    /*
-     * Returns true if the given element is the comment, or a line of the comment, of the given node.
+     * Returns true if the given element is the comment of the given node.
      */
     private boolean isCommentOf(Node node, TextElement element) {
-        return element.isComment()
-                && node.getComment()
-                        .filter(comment -> element.getRange()
-                                .map(range -> comment.getRange()
-                                        .filter(commentRange -> commentRange.contains(range))
-                                        .isPresent())
-                                .orElse(!comment.hasRange()))
-                        .isPresent();
+        return node.getComment().filter(element::isNode).isPresent();
     }
 
     /*
