@@ -60,8 +60,7 @@ class DeclaredMethodsOrderTest {
 
     private static void assertDeclarationOrder(Collection<ResolvedMethodDeclaration> declared) {
         assertEquals(
-                NAMES,
-                declared.stream().map(ResolvedMethodDeclaration::getName).collect(Collectors.toList()));
+                NAMES, declared.stream().map(ResolvedMethodDeclaration::getName).collect(Collectors.toList()));
     }
 
     @Test
@@ -82,7 +81,7 @@ class DeclaredMethodsOrderTest {
     void anonymousClassDeclaration() {
         CompilationUnit cu = parse("class A { Object o = new Object() {" + methods() + "}; }");
         ObjectCreationExpr creation = cu.findFirst(ObjectCreationExpr.class).get();
-        assertDeclarationOrder(new JavaParserAnonymousClassDeclaration(creation, new ReflectionTypeSolver())
-                .getDeclaredMethods());
+        assertDeclarationOrder(
+                new JavaParserAnonymousClassDeclaration(creation, new ReflectionTypeSolver()).getDeclaredMethods());
     }
 }
