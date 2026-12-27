@@ -2538,7 +2538,8 @@ Name ReceiverParameterId():
 }
 {
     [ LOOKAHEAD(Name()) ret = Name() "."] "this"
-    { return new Name(tokenRange(), ret, token.image); }
+    // The qualifier is a part of the name
+    { return new Name(ret == null ? tokenRange() : range(ret, token()), ret, token.image); }
 }
 
 /**
