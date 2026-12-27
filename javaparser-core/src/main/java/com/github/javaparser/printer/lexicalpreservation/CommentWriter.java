@@ -48,7 +48,7 @@ class CommentWriter {
             List<TextElement> existingIndent,
             LineSeparator lineSeparator) {
         // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
-        nodeText.addElement(index++, createToken(comment, indentationText(existingIndent)));
+        nodeText.addElement(index++, createToken(comment, existingIndent));
         // Insert EOL
         nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
         // Restore the indentation for the node that follows
@@ -66,7 +66,7 @@ class CommentWriter {
      */
     static void replace(NodeText nodeText, int index, int count, Comment newComment, List<TextElement> indentation) {
         // Created before the old elements are removed, to keep the text unchanged when the new content is rejected
-        TokenTextElement newToken = createToken(newComment, indentationText(indentation));
+        TokenTextElement newToken = createToken(newComment, indentation);
         removeElements(nodeText, index, count);
         nodeText.addElement(index, newToken);
     }
@@ -173,10 +173,10 @@ class CommentWriter {
     /*
      * Creates the token of a comment written on a line that starts with the given indentation.
      */
-    private static TokenTextElement createToken(Comment comment, String indentation) {
+    static TokenTextElement createToken(Comment comment, List<TextElement> indentation) {
         // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is written as a line comment token
         if (comment.isTraditionalJavadocComment()) {
-            String text = indentFollowingJavadocLines(comment.asString(), indentation);
+            String text = indentFollowingJavadocLines(comment.asString(), indentationText(indentation));
             return createToken(comment, JAVADOC_COMMENT, text);
         }
         if (comment.isLineComment()) {

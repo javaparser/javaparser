@@ -33,6 +33,7 @@ import com.github.javaparser.printer.ConcreteSyntaxModel;
 import com.github.javaparser.printer.concretesyntaxmodel.*;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
 import com.github.javaparser.utils.LineSeparator;
+import com.github.javaparser.utils.PositionUtils;
 import java.util.*;
 
 /**
@@ -94,13 +95,97 @@ class NodeTextProvider {
         if (comment == null || index == NodeText.NOT_FOUND) {
             return;
         }
-        List<TextElement> precedingElements = containerText.getElements().subList(0, index);
-        // The line of the node may start before the text of the container
-        List<TextElement> indentation = precedingElements.stream().anyMatch(TextElement::isNewline)
-                ? IndentationCalculator.computeFromPrecedingElements(precedingElements)
-                : findIndentation(container);
+        List<TextElement> indentation = indentationOfLine(index, container, containerText);
         LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
         CommentWriter.insert(containerText, index, comment, indentation, lineSeparator);
+    }
+
+    /*
+     * Returns the indentation of the line of the given index in the text of a node.
+     */
+    private static List<TextElement> indentationOfLine(int index, Node node, NodeText nodeText) {
+        List<TextElement> precedingElements = nodeText.getElements().subList(0, index);
+        // The line may start before the text of the node
+        return precedingElements.stream().anyMatch(TextElement::isNewline)
+                ? IndentationCalculator.computeFromPrecedingElements(precedingElements)
+                : findIndentation(node);
+    }
+
+    /*
+     * Returns the children of a node in the order of the source code, orphan comments included. The queue is empty when
+     * the node has no orphan comment, because there is nothing to write between the children.
+     */
+    private static Deque<Node> childrenAroundOrphanComments(Node node) {
+        List<Node> children = new ArrayList<>(node.getChildNodes());
+        // Not getOrphanComments(): it no longer contains a comment being removed, whose text is still searched
+        if (children.stream().noneMatch(Comment.class::isInstance)) {
+            return new ArrayDeque<>();
+        }
+        PositionUtils.sortByBeginPosition(children);
+        return new ArrayDeque<>(children);
+    }
+
+    /*
+     * Writes, at the end of the text, the orphan comments that are in front of a child, for example "// one" here:
+     *     // one
+     *
+     *     foo();
+     * They are removed from the remaining children, with everything that is in front of the child, and with the child.
+     */
+    private static void writeOrphanCommentsInFrontOf(
+            Node child,
+            Deque<Node> remainingChildren,
+            NodeText nodeText,
+            List<TextElement> indentation,
+            LineSeparator lineSeparator) {
+        // The child was already passed when the order of the model is not the one of the source code
+        if (remainingChildren.stream().noneMatch(remaining -> remaining == child)) {
+            return;
+        }
+        for (Node next = remainingChildren.remove(); next != child; next = remainingChildren.remove()) {
+            if (next instanceof Comment) {
+                insertOrphanComment((Comment) next, nodeText, nodeText.numberOfElements(), indentation, lineSeparator);
+            }
+        }
+    }
+
+    /*
+     * Writes the orphan comments that follow the last child of a node in front of its closing brace, one level deeper
+     * than the brace. A node without closing brace, such as a method call, has no line of its own for them.
+     */
+    private static void writeEndingOrphanComments(
+            Node node, Deque<Node> remainingChildren, NodeText nodeText, LineSeparator lineSeparator) {
+        int lastIndex = nodeText.numberOfElements() - 1;
+        if (lastIndex < 0 || !nodeText.getTextElement(lastIndex).isToken(RBRACE)) {
+            return;
+        }
+        for (Node remaining : remainingChildren) {
+            if (remaining instanceof Comment) {
+                int braceIndex = nodeText.numberOfElements() - 1;
+                List<TextElement> indentation = indentationOfLine(braceIndex, node, nodeText);
+                int lineStart = braceIndex - indentation.size();
+                // The brace is alone on its line, unlike the one of "{ 1, 2 }": indent the comment one level deeper
+                if (lineStart > 0 && nodeText.getTextElement(lineStart - 1).isNewline()) {
+                    for (TextElement space : IndentationCalculator.createIndentationBlock()) {
+                        nodeText.addElement(braceIndex++, space);
+                    }
+                }
+                insertOrphanComment((Comment) remaining, nodeText, braceIndex, indentation, lineSeparator);
+            }
+        }
+    }
+
+    /*
+     * Inserts an orphan comment at the given index, followed by an end of line and by the indentation of the next line.
+     * Like in the text of a parsed node, the comment is a child, with a text of its own.
+     */
+    private static void insertOrphanComment(
+            Comment comment, NodeText nodeText, int index, List<TextElement> indentation, LineSeparator lineSeparator) {
+        nodeText.addChild(index++, comment);
+        nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
+        for (TextElement space : indentation) {
+            nodeText.addElement(index++, space);
+        }
     }
 
     /*
@@ -139,26 +224,8 @@ class NodeTextProvider {
             interpret(node, ConcreteSyntaxModel.forClass(node.getClass()), nodeText);
             return;
         }
-        if (node instanceof MarkdownComment) {
-            nodeText.addToken(SINGLE_LINE_COMMENT, ((MarkdownComment) node).getContent());
-            return;
-        }
-        if (node instanceof TraditionalJavadocComment) {
-            Comment comment = (TraditionalJavadocComment) node;
-            nodeText.addToken(
-                    JAVADOC_COMMENT,
-                    comment.getHeader() + ((TraditionalJavadocComment) node).getContent() + comment.getFooter());
-            return;
-        }
-        if (node instanceof BlockComment) {
-            Comment comment = (BlockComment) node;
-            nodeText.addToken(
-                    MULTI_LINE_COMMENT, comment.getHeader() + ((BlockComment) node).getContent() + comment.getFooter());
-            return;
-        }
-        if (node instanceof LineComment) {
-            Comment comment = (LineComment) node;
-            nodeText.addToken(SINGLE_LINE_COMMENT, comment.getHeader() + comment.getContent());
+        if (node instanceof Comment) {
+            nodeText.addElement(CommentWriter.createToken((Comment) node, findIndentation(node)));
             return;
         }
         if (node instanceof Modifier) {
@@ -181,7 +248,8 @@ class NodeTextProvider {
      * of the method, plus one level for the statements.
      *
      * A child is only referenced: its own text is created when it is needed. Its comment is written here, in front of it,
-     * because the model does not describe the comments.
+     * because the model does not describe the comments. The orphan comments of the node are written here too, in
+     * front of the child that follows them or at the end of the node.
      *
      * TODO: Process CsmIndent and CsmUnindent before reaching this point
      */
@@ -192,11 +260,12 @@ class NodeTextProvider {
         IndentationContext indentationContext = new IndentationContext(initialIndentation);
         // True after an end of line: the next line is not indented yet
         boolean pendingIndentation = false;
+        LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
+        Deque<Node> remainingChildren = childrenAroundOrphanComments(node);
         // The comment of a node is written in the text of its container. A compilation unit has none, so its comment is
         // written at the beginning of its own text, on its own line
         if (node instanceof CompilationUnit) {
             node.getComment().ifPresent(comment -> {
-                LineSeparator lineSeparator = node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
                 calculatedSyntaxModel.elements.add(
                         0, new CsmToken(eolTokenKind(lineSeparator), lineSeparator.asRawString()));
                 calculatedSyntaxModel.elements.add(0, new CsmChild(comment));
@@ -221,6 +290,8 @@ class NodeTextProvider {
             pendingIndentation = false;
             if (element instanceof LexicalDifferenceCalculator.CsmChild) {
                 Node child = ((CsmChild) element).getChild();
+                writeOrphanCommentsInFrontOf(
+                        child, remainingChildren, nodeText, indentationContext.getCurrent(), lineSeparator);
                 nodeText.addChild(child);
                 writeCommentOfChild(child, node, nodeText);
             } else if (element instanceof CsmToken) {
@@ -238,6 +309,7 @@ class NodeTextProvider {
                 }
             }
         }
+        writeEndingOrphanComments(node, remainingChildren, nodeText, lineSeparator);
         return nodeText;
     }
 }
