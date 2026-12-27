@@ -211,21 +211,22 @@ public class LexicalPreservingPrinter {
         }
 
         /*
-         * Writes a comment on its own line in front of the node, with the indentation of the node. For example, a
-         * comment added to the body of a method:
-         *   void visit(final UnknownType n, final Void arg)
-         *   //added comment
+         * Writes a comment in front of the node. The node then starts a new line, with the indentation of the current one,
+         * unless a block comment is added inside a line. For example, a line comment added to the body of a method:
+         *   void visit(final UnknownType n, final Void arg) //added comment
          *   {
          *   }
          */
         private void addComment(Node node, Comment comment) {
-            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(containerOf(node));
+            Node container = containerOf(node);
+            NodeText nodeText = NodeTextProvider.getOrCreateNodeText(container);
             // A node without container has its comment at the beginning of its own text
             int index = node.getParentNode().isPresent() ? nodeText.findChild(node) : 0;
             CommentWriter.insert(
                     nodeText,
                     index,
                     comment,
+                    NodeTextProvider.isWrittenInsideLine(comment, index, container, nodeText),
                     indentationInFrontOf(index, nodeText),
                     node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
         }

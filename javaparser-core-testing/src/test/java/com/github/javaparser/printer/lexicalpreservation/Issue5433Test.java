@@ -46,7 +46,7 @@ class Issue5433Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n\"a\"");
+        assertLiteral("/* c */ \"a\"");
     }
 
     /**
@@ -96,7 +96,7 @@ class Issue5433Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n'a'");
+        assertLiteral("/* c */ 'a'");
     }
 
     /**
@@ -134,7 +134,7 @@ class Issue5433Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n\"\"\"\n        a\n        \"\"\"");
+        assertLiteral("/* c */ \"\"\"\n        a\n        \"\"\"");
     }
 
     /**

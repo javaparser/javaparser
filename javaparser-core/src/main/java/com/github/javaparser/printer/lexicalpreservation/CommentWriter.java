@@ -47,30 +47,39 @@ class CommentWriter {
     }
 
     /*
-     * Writes a comment and inserts it at the given index, on a line that has the given indentation.
+     * Writes a comment and inserts it at the given index, on a line that has the given indentation. What follows the
+     * comment is described in insertWritten.
      */
     static void insert(
             NodeText nodeText,
             int index,
             Comment comment,
+            boolean insideLine,
             List<TextElement> existingIndent,
             LineSeparator lineSeparator) {
         write(comment, comment.getContent(), existingIndent);
-        insertLine(nodeText, index, comment, existingIndent, lineSeparator);
+        insertWritten(nodeText, index, comment, insideLine, existingIndent, lineSeparator);
     }
 
     /*
-     * Inserts a comment at the given index, followed by an end of line and by the given indentation, which is the
-     * one of the next line. The text of the comment is not written here.
+     * Inserts a comment at the given index. Inside a line, it is followed by a space. Otherwise, it is followed by an
+     * end of line and by the given indentation, which is the one of the next line. The text of the comment is not
+     * written here.
      */
-    static void insertLine(
+    static void insertWritten(
             NodeText nodeText,
             int index,
             Comment comment,
+            boolean insideLine,
             List<TextElement> existingIndent,
             LineSeparator lineSeparator) {
         // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
         nodeText.addElement(index++, new CommentTextElement(comment));
+        // The line continues after the comment: foo(1, /* two */ 2)
+        if (insideLine) {
+            nodeText.addToken(index, SPACE, " ");
+            return;
+        }
         // Insert EOL
         nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
         // Restore the indentation for the node that follows
