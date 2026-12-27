@@ -24,6 +24,7 @@ import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.Range;
 import com.github.javaparser.ast.Node;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 public abstract class TextElement implements TextElementMatcher, PrintableTextElement {
 
@@ -76,6 +77,16 @@ public abstract class TextElement implements TextElementMatcher, PrintableTextEl
     }
 
     abstract Optional<Range> getRange();
+
+    /**
+     * Returns this element for the text of the clone of the node: an element that refers to a node must refer to its clone.
+     *
+     * @param clones gives the clone of a node
+     * @return the element of the clone
+     */
+    TextElement copyForClone(UnaryOperator<Node> clones) {
+        return this;
+    }
 
     /**
      * Creates a {@link TextElementMatcher} that matches any TextElement with the same range as this TextElement.<br>

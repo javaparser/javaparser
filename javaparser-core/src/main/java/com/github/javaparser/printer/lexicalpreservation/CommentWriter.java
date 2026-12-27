@@ -23,23 +23,31 @@ package com.github.javaparser.printer.lexicalpreservation;
 import static com.github.javaparser.GeneratedJavaParserConstants.*;
 import static com.github.javaparser.TokenTypes.eolTokenKind;
 
-import com.github.javaparser.JavaToken;
 import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.utils.LineSeparator;
 import java.util.*;
 
 /**
  * Writes the comments in the texts of the {@link LexicalPreservingPrinter}. The concrete syntax model does not describe
- * the comments, so their tokens are inserted, removed and replaced directly. The caller gives the text to change, the
- * position and the indentation; {@link CommentFinder} finds the comments already written.
+ * the comments, so they are inserted, removed and replaced directly. The caller gives the text to change, the position
+ * and the indentation; {@link CommentFinder} finds the texts where the comments are written.
  */
 class CommentWriter {
 
     private CommentWriter() {}
 
     /*
-     * Inserts a comment at the given index, followed by an end of line and by the given indentation, which is the
-     * one of the current line.
+     * Writes the text of a comment with the given content, on a line that has the given indentation. The old text, if
+     * any, is unchanged when the content is rejected.
+     */
+    static void write(Comment comment, String content, List<TextElement> indentation) {
+        NodeText text = new NodeText();
+        text.addElement(createToken(comment.clone().setContent(content), indentation));
+        comment.setData(NodeText.DATA_KEY, text);
+    }
+
+    /*
+     * Writes a comment and inserts it at the given index, on a line that has the given indentation.
      */
     static void insert(
             NodeText nodeText,
@@ -47,8 +55,22 @@ class CommentWriter {
             Comment comment,
             List<TextElement> existingIndent,
             LineSeparator lineSeparator) {
+        write(comment, comment.getContent(), existingIndent);
+        insertLine(nodeText, index, comment, existingIndent, lineSeparator);
+    }
+
+    /*
+     * Inserts a comment at the given index, followed by an end of line and by the given indentation, which is the
+     * one of the next line. The text of the comment is not written here.
+     */
+    static void insertLine(
+            NodeText nodeText,
+            int index,
+            Comment comment,
+            List<TextElement> existingIndent,
+            LineSeparator lineSeparator) {
         // Insert the comment (WITHOUT adding indentation before, we'll add it after the EOL)
-        nodeText.addElement(index++, createToken(comment, existingIndent));
+        nodeText.addElement(index++, new CommentTextElement(comment));
         // Insert EOL
         nodeText.addToken(index++, eolTokenKind(lineSeparator), lineSeparator.asRawString());
         // Restore the indentation for the node that follows
@@ -61,35 +83,24 @@ class CommentWriter {
     }
 
     /*
-     * Replaces the elements of a comment, given by their index and their number, with a new comment on a line that has
-     * the given indentation.
+     * Replaces the comment at the given index with a new comment, on a line that has the given indentation.
      */
-    static void replace(NodeText nodeText, int index, int count, Comment newComment, List<TextElement> indentation) {
-        // Created before the old elements are removed, to keep the text unchanged when the new content is rejected
-        TokenTextElement newToken = createToken(newComment, indentation);
-        removeElements(nodeText, index, count);
-        nodeText.addElement(index, newToken);
+    static void replace(NodeText nodeText, int index, Comment newComment, List<TextElement> indentation) {
+        // Written before the old comment is removed, to keep the text unchanged when the new content is rejected
+        write(newComment, newComment.getContent(), indentation);
+        nodeText.removeElement(index);
+        nodeText.addElement(index, new CommentTextElement(newComment));
     }
 
     /*
-     * Removes the elements of a comment, given by their index and their number, and the line of the comment when nothing
-     * else is written on it.
+     * Removes the comment at the given index, and its line when nothing else is written on it.
      */
-    static void remove(NodeText nodeText, int index, int count) {
-        removeElements(nodeText, index, count);
+    static void remove(NodeText nodeText, int index) {
+        nodeText.removeElement(index);
         if (isCompleteLine(nodeText.getElements(), index)) {
             removeAllExtraCharacters(nodeText.getElements(), index);
         } else {
             removeAllExtraCharactersStartingFrom(nodeText.getElements().listIterator(index));
-        }
-    }
-
-    /*
-     * Removes the given number of elements, starting from the given index.
-     */
-    private static void removeElements(NodeText nodeText, int index, int count) {
-        for (int i = 0; i < count; i++) {
-            nodeText.removeElement(index);
         }
     }
 
@@ -177,26 +188,19 @@ class CommentWriter {
         // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is written as a line comment token
         if (comment.isTraditionalJavadocComment()) {
             String text = indentFollowingJavadocLines(comment.asString(), indentationText(indentation));
-            return createToken(comment, JAVADOC_COMMENT, text);
+            return new TokenTextElement(JAVADOC_COMMENT, text);
         }
         if (comment.isLineComment()) {
-            return createToken(comment, SINGLE_LINE_COMMENT, comment.asString());
+            return new TokenTextElement(SINGLE_LINE_COMMENT, comment.asString());
         }
         if (comment.isBlockComment()) {
-            return createToken(comment, MULTI_LINE_COMMENT, comment.asString());
+            return new TokenTextElement(MULTI_LINE_COMMENT, comment.asString());
         }
         if (comment.isMarkdownComment()) {
             return createMarkdownToken(comment);
         }
         throw new UnsupportedOperationException(
                 "Unknown type of comment: " + comment.getClass().getSimpleName());
-    }
-
-    /*
-     * Creates a token that has the range of its comment, if any, because a comment is searched by its range.
-     */
-    private static TokenTextElement createToken(Comment comment, int kind, String text) {
-        return new TokenTextElement(new JavaToken(comment.getRange().orElse(null), kind, text, null, null));
     }
 
     /*
@@ -209,8 +213,7 @@ class CommentWriter {
     }
 
     /*
-     * Creates the token of a Markdown comment. The whole content is a single token, so that its white spaces are not
-     * mixed up with the indentation and the line breaks around the comment when it is searched.
+     * Creates the token of a Markdown comment. The whole content is a single token.
      */
     private static TokenTextElement createMarkdownToken(Comment comment) {
         String content = comment.getContent();
@@ -220,6 +223,6 @@ class CommentWriter {
                 throw new IllegalArgumentException("Expected Markdown comment content format, but got " + comment);
             }
         }
-        return createToken(comment, SINGLE_LINE_COMMENT, content);
+        return new TokenTextElement(SINGLE_LINE_COMMENT, content);
     }
 }
