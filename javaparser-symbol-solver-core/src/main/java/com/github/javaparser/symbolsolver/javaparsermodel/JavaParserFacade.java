@@ -47,6 +47,7 @@ import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.FieldAccessContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.LambdaExprContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.MethodReferenceExprContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
@@ -284,6 +285,7 @@ public class JavaParserFacade {
             // For JavaParser to be able to perform the same filtering, we need to keep track of the number of
             // arguments to the lambda, as well as whether there is an explicit void/non-void return statement,
             // so this information is added to the `LambdaArgumentTypePlaceholder` in the block below.
+            // If several candidates are left, those that cannot return what the lambda returns are excluded too.
             if (parameterValue.isLambdaExpr()) {
                 LambdaExpr lambdaExpr = parameterValue.asLambdaExpr();
                 Optional<Boolean> bodyBlockHasExplicitNonVoidReturn;
@@ -299,7 +301,10 @@ public class JavaParserFacade {
                     }
                 }
                 LambdaArgumentTypePlaceholder placeholder = new LambdaArgumentTypePlaceholder(
-                        i, lambdaExpr.getParameters().size(), bodyBlockHasExplicitNonVoidReturn);
+                        i,
+                        lambdaExpr.getParameters().size(),
+                        bodyBlockHasExplicitNonVoidReturn,
+                        () -> calculateLambdaResultTypes(lambdaExpr));
                 argumentTypes.add(placeholder);
                 placeholders.add(placeholder);
             } else if (parameterValue.isMethodReferenceExpr()) {
@@ -319,6 +324,47 @@ public class JavaParserFacade {
             }
             i++;
         }
+    }
+
+    /**
+     * Calculates the types of the result expressions of a lambda (JLS 15.27.2) passed to a method that is not known
+     * yet. A type that cannot be calculated is left out.
+     */
+    private List<ResolvedType> calculateLambdaResultTypes(LambdaExpr lambdaExpr) {
+        // The types of implicitly typed parameters depend on the method being called, so such a lambda says nothing
+        // about it (JLS 15.12.2.2)
+        if (lambdaExpr.getParameters().stream().anyMatch(LambdaExprContext::isImplicitlyTyped)) {
+            return Collections.emptyList();
+        }
+        List<Expression> resultExpressions = lambdaExpr
+                .getExpressionBody()
+                .map(Collections::singletonList)
+                .orElseGet(() -> lambdaExpr.getBody().findAll(ReturnStmt.class).stream()
+                        .filter(returnStmt -> isReturnOf(returnStmt, lambdaExpr))
+                        .map(ReturnStmt::getExpression)
+                        .filter(Optional::isPresent)
+                        .map(Optional::get)
+                        .collect(Collectors.toList()));
+        List<ResolvedType> resultTypes = new ArrayList<>();
+        for (Expression resultExpression : resultExpressions) {
+            try {
+                resultTypes.add(getType(resultExpression));
+            } catch (Exception e) {
+                // Nothing is known about this result, the other ones can still exclude a candidate
+                Log.trace("Type of the lambda result %s not calculated: %s", () -> resultExpression, () -> e);
+            }
+        }
+        return resultTypes;
+    }
+
+    /**
+     * Whether the statement returns from the lambda itself, and not from a lambda or a method declared in its body.
+     */
+    private static boolean isReturnOf(ReturnStmt returnStmt, LambdaExpr lambdaExpr) {
+        return returnStmt
+                .findAncestor(node -> node instanceof LambdaExpr || node instanceof MethodDeclaration, Node.class)
+                .filter(ancestor -> ancestor == lambdaExpr)
+                .isPresent();
     }
 
     /**

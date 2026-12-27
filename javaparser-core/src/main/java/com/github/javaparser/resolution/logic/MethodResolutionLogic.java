@@ -826,7 +826,8 @@ public class MethodResolutionLogic {
                 argumentsTypes,
                 Function.identity(),
                 parameterTypes,
-                ResolvedMethodDeclaration::declaringType);
+                ResolvedMethodDeclaration::declaringType,
+                typeSolver);
         return result.map(SymbolReference::solved).orElseGet(SymbolReference::unsolved);
     }
 
@@ -1060,7 +1061,8 @@ public class MethodResolutionLogic {
                 argumentsTypes,
                 MethodUsage::getDeclaration,
                 m -> declaredParameterTypes(m.getDeclaration()),
-                MethodUsage::declaringType);
+                MethodUsage::declaringType,
+                typeSolver);
     }
 
     private static boolean areOverride(ResolvedMethodDeclaration a, ResolvedMethodDeclaration b) {
@@ -1089,6 +1091,7 @@ public class MethodResolutionLogic {
      * @param toDeclaration     extracts the ResolvedMethodDeclaration from a candidate
      * @param toParameterTypes  extracts the parameter types a candidate is compared on
      * @param toDeclaringType   extracts the declaring type from a candidate
+     * @param typeSolver        solves the box types needed to check what a lambda returns
      * @return the most applicable candidate, or empty if the list is empty
      */
     private static <T> Optional<T> selectMostApplicable(
@@ -1096,7 +1099,8 @@ public class MethodResolutionLogic {
             List<ResolvedType> argumentsTypes,
             Function<T, ResolvedMethodDeclaration> toDeclaration,
             Function<T, List<ResolvedType>> toParameterTypes,
-            Function<T, ResolvedReferenceTypeDeclaration> toDeclaringType) {
+            Function<T, ResolvedReferenceTypeDeclaration> toDeclaringType,
+            TypeSolver typeSolver) {
         if (applicableMethods.isEmpty()) {
             return Optional.empty();
         }
@@ -1106,6 +1110,11 @@ public class MethodResolutionLogic {
         // Filter out candidates with array parameters when null arguments are present,
         // since non-array overloads are preferred for null values.
         applicableMethods = filterByNullArgs(applicableMethods, argumentsTypes, toDeclaration);
+        if (applicableMethods.size() == 1) {
+            return Optional.of(applicableMethods.get(0));
+        }
+        applicableMethods =
+                filterByLambdaResults(applicableMethods, argumentsTypes, toDeclaration, toParameterTypes, typeSolver);
         if (applicableMethods.size() == 1) {
             return Optional.of(applicableMethods.get(0));
         }
@@ -1189,6 +1198,78 @@ public class MethodResolutionLogic {
             return filtered;
         }
         return applicableMethods;
+    }
+
+    /**
+     * When lambda arguments are present, filter out candidates whose functional interface cannot return what the
+     * lambda returns (JLS 15.12.2.2 and 15.27.3): {@code m(() -> "x")} cannot call {@code m(IntSupplier)}.
+     *
+     * <p>This is only done once several candidates are left, because it requires the lambda bodies to be resolved.
+     */
+    private static <T> List<T> filterByLambdaResults(
+            List<T> applicableMethods,
+            List<ResolvedType> argumentsTypes,
+            Function<T, ResolvedMethodDeclaration> toDeclaration,
+            Function<T, List<ResolvedType>> toParameterTypes,
+            TypeSolver typeSolver) {
+        List<T> filtered = new ArrayList<>(applicableMethods);
+        for (int i = 0; i < argumentsTypes.size(); i++) {
+            if (!(argumentsTypes.get(i) instanceof LambdaArgumentTypePlaceholder)) {
+                continue;
+            }
+            List<ResolvedType> resultTypes = ((LambdaArgumentTypePlaceholder) argumentsTypes.get(i)).getResultTypes();
+            int argumentIndex = i;
+            filtered.removeIf(candidate -> {
+                ResolvedType parameterType = explicitAndVariadicParameterType(
+                        toDeclaration.apply(candidate), toParameterTypes.apply(candidate), argumentIndex);
+                return resultTypes.stream()
+                        .anyMatch(resultType -> isConflictingLambdaResult(parameterType, resultType, typeSolver));
+            });
+        }
+        // Without any candidate left, the call is not valid or a type was not calculated correctly: ignore the filter
+        return filtered.isEmpty() ? applicableMethods : filtered;
+    }
+
+    /**
+     * Whether a lambda returning {@code resultType} certainly cannot implement {@code parameterType}, because its
+     * result is not compatible with the return type of the functional method in an assignment context (JLS 5.2).
+     * A type that is not fully known, such as a type variable or a wildcard, never conflicts.
+     */
+    private static boolean isConflictingLambdaResult(
+            ResolvedType parameterType, ResolvedType resultType, TypeSolver typeSolver) {
+        // A lambda passed to a variadic parameter implements its component type
+        ResolvedType lambdaType =
+                parameterType.isArray() ? parameterType.asArrayType().getComponentType() : parameterType;
+        Optional<MethodUsage> functionalMethod = FunctionalInterfaceLogic.getFunctionalMethod(lambdaType);
+        if (!functionalMethod.isPresent()) {
+            return false;
+        }
+        // Seen from Supplier<Integer>, get() returns Integer and not T
+        ResolvedType returnType = lambdaType
+                .asReferenceType()
+                .useThisTypeParametersOnTheGivenType(functionalMethod.get().returnType());
+        if (!returnType.isPrimitive() && !returnType.isReferenceType() && !returnType.isArray()) {
+            return false;
+        }
+        if (resultType.isVoid()) {
+            return true;
+        }
+        if (resultType.isNull()) {
+            return returnType.isPrimitive();
+        }
+        if (!resultType.isPrimitive() && !resultType.isReferenceType() && !resultType.isArray()) {
+            return false;
+        }
+        // An int constant can be returned as a byte, a short or a char, but its type does not tell it is a constant
+        if (resultType == ResolvedPrimitiveType.INT
+                && returnType.isPrimitive()
+                && resultType.isAssignableBy(returnType)) {
+            return false;
+        }
+        // The type arguments of the result may depend on the called method, e.g. () -> Collections.emptyList()
+        ResolvedType expected = returnType.erasure();
+        ResolvedType actual = resultType.erasure();
+        return !expected.isAssignableBy(actual) && !isBoxingCompatibleWithTypeSolver(expected, actual, typeSolver);
     }
 
     public static SymbolReference<ResolvedMethodDeclaration> solveMethodInType(
