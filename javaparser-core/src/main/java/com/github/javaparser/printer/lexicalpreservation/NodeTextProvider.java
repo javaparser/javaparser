@@ -96,7 +96,35 @@ class NodeTextProvider {
         }
         List<TextElement> indentation = indentationOfLine(index, container, containerText);
         LineSeparator lineSeparator = container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM);
-        CommentWriter.insert(containerText, index, comment, indentation, lineSeparator);
+        boolean insideLine = isWrittenInsideLine(comment, index, container, containerText);
+        CommentWriter.insert(containerText, index, comment, insideLine, indentation, lineSeparator);
+    }
+
+    /*
+     * Returns true if a comment added at the given index in the text of a node is written inside the line. Only a block
+     * comment can be, when something is already written in front of it on the line, for example "foo(1, " when it is
+     * added to the second argument. A line comment would swallow the code that follows it, and a Javadoc comment has its
+     * own lines.
+     */
+    static boolean isWrittenInsideLine(Comment comment, int index, Node node, NodeText nodeText) {
+        return comment.isBlockComment() && !isStartOfLine(index, node, nodeText);
+    }
+
+    /*
+     * Returns true if only spaces and tabs are written between the beginning of the line and the given index in the text
+     * of a node.
+     */
+    private static boolean isStartOfLine(int index, Node node, NodeText nodeText) {
+        // The line may start before the text of the node, in the one of an ancestor
+        Iterator<TokenTextElement> precedingTokens = new TextElementIteratorsFactory.CascadingIterator<>(
+                TextElementIteratorsFactory.partialReverseIterator(nodeText, index - 1), () -> tokensPreceeding(node));
+        while (precedingTokens.hasNext()) {
+            TokenTextElement token = precedingTokens.next();
+            if (!token.isSpaceOrTab()) {
+                return token.isNewline();
+            }
+        }
+        return true;
     }
 
     /*
@@ -133,6 +161,7 @@ class NodeTextProvider {
      */
     private static void writeOrphanCommentsInFrontOf(
             Node child,
+            Node container,
             Deque<Node> remainingChildren,
             NodeText nodeText,
             List<TextElement> indentation,
@@ -143,8 +172,10 @@ class NodeTextProvider {
         }
         for (Node next = remainingChildren.remove(); next != child; next = remainingChildren.remove()) {
             if (next instanceof Comment) {
-                CommentWriter.insertLine(
-                        nodeText, nodeText.numberOfElements(), (Comment) next, indentation, lineSeparator);
+                Comment comment = (Comment) next;
+                int index = nodeText.numberOfElements();
+                boolean insideLine = isWrittenInsideLine(comment, index, container, nodeText);
+                CommentWriter.insertWritten(nodeText, index, comment, insideLine, indentation, lineSeparator);
             }
         }
     }
@@ -161,6 +192,7 @@ class NodeTextProvider {
         }
         for (Node remaining : remainingChildren) {
             if (remaining instanceof Comment) {
+                Comment comment = (Comment) remaining;
                 int braceIndex = nodeText.numberOfElements() - 1;
                 List<TextElement> indentation = indentationOfLine(braceIndex, node, nodeText);
                 int lineStart = braceIndex - indentation.size();
@@ -170,7 +202,8 @@ class NodeTextProvider {
                         nodeText.addElement(braceIndex++, space);
                     }
                 }
-                CommentWriter.insertLine(nodeText, braceIndex, (Comment) remaining, indentation, lineSeparator);
+                boolean insideLine = isWrittenInsideLine(comment, braceIndex, node, nodeText);
+                CommentWriter.insertWritten(nodeText, braceIndex, comment, insideLine, indentation, lineSeparator);
             }
         }
     }
@@ -254,7 +287,7 @@ class NodeTextProvider {
         if (node instanceof CompilationUnit) {
             node.getComment()
                     .ifPresent(comment ->
-                            CommentWriter.insert(nodeText, 0, comment, Collections.emptyList(), lineSeparator));
+                            CommentWriter.insert(nodeText, 0, comment, false, Collections.emptyList(), lineSeparator));
         }
         List<CsmElement> elements = calculatedSyntaxModel.flatten().elements;
         for (int elementIndex = 0; elementIndex < elements.size(); elementIndex++) {
@@ -276,7 +309,7 @@ class NodeTextProvider {
             if (element instanceof LexicalDifferenceCalculator.CsmChild) {
                 Node child = ((CsmChild) element).getChild();
                 writeOrphanCommentsInFrontOf(
-                        child, remainingChildren, nodeText, indentationContext.getCurrent(), lineSeparator);
+                        child, node, remainingChildren, nodeText, indentationContext.getCurrent(), lineSeparator);
                 nodeText.addChild(child);
                 writeCommentOfChild(child, node, nodeText);
             } else if (element instanceof CsmToken) {

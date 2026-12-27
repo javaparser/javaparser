@@ -45,7 +45,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n1L");
+        assertLiteral("/* c */ 1L");
     }
 
     /**
@@ -117,7 +117,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n0x1L");
+        assertLiteral("/* c */ 0x1L");
     }
 
     /**
@@ -129,7 +129,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("-/* c */\n1L");
+        assertLiteral("-/* c */ 1L");
     }
 
     /**
@@ -142,7 +142,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
         literal().setBlockComment(" c ");
         cu.findFirst(LongLiteralExpr.class).get().setValue("0x2L");
 
-        assertLiteral("/* c */\n0x2L");
+        assertLiteral("/* c */ 0x2L");
     }
 
     /**
@@ -155,7 +155,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
         literal().replace(new LongLiteralExpr("1L"));
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n1L");
+        assertLiteral("/* c */ 1L");
     }
 
     // ---- Double literal
@@ -169,7 +169,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n1.0");
+        assertLiteral("/* c */ 1.0");
     }
 
     /**
@@ -205,7 +205,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n1f");
+        assertLiteral("/* c */ 1f");
     }
 
     /**
@@ -217,7 +217,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\n0x1p3");
+        assertLiteral("/* c */ 0x1p3");
     }
 
     /**
@@ -230,7 +230,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
         literal().setBlockComment(" c ");
         cu.findFirst(DoubleLiteralExpr.class).get().setValue("0x1p3");
 
-        assertLiteral("/* c */\n0x1p3");
+        assertLiteral("/* c */ 0x1p3");
     }
 
     // ---- Boolean literal
@@ -244,7 +244,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\ntrue");
+        assertLiteral("/* c */ true");
     }
 
     /**
@@ -256,7 +256,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\nfalse");
+        assertLiteral("/* c */ false");
     }
 
     /**
@@ -305,7 +305,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
         cu.findFirst(BooleanLiteralExpr.class).get().setValue(false);
         literal().setBlockComment(" c ");
 
-        assertLiteral("/* c */\nfalse");
+        assertLiteral("/* c */ false");
     }
 
     /**

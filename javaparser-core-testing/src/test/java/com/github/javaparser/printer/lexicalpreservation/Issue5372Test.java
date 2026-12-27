@@ -198,7 +198,7 @@ class Issue5372Test extends AbstractLexicalPreservingTest {
 
         condition.setComment(new BlockComment(" c "));
 
-        assertPrinted(block("        if (/* c */\n        b) {}\n"));
+        assertPrinted(block("        if (/* c */ b) {}\n"));
     }
 
     @Test
@@ -232,7 +232,7 @@ class Issue5372Test extends AbstractLexicalPreservingTest {
 
         cu.findFirst(LambdaExpr.class).get().setBody(new ExpressionStmt(expression));
 
-        assertPrinted("class A {\n    Runnable r = () -> /* g */\n    g();\n}\n");
+        assertPrinted("class A {\n    Runnable r = () -> /* g */ g();\n}\n");
     }
 
     @Test
@@ -243,7 +243,7 @@ class Issue5372Test extends AbstractLexicalPreservingTest {
 
         cu.findFirst(MethodDeclaration.class).get().addParameter(parameter);
 
-        assertPrinted("class A {\n    void m(/* p */\n    int p) {}\n}\n");
+        assertPrinted("class A {\n    void m(/* p */ int p) {}\n}\n");
     }
 
     @Test
