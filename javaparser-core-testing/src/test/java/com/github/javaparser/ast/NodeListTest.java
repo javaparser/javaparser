@@ -243,6 +243,19 @@ class NodeListTest extends AbstractLexicalPreservingTest {
             }
 
             @Test
+            void whenAddAtStartOfNonEmptyList() {
+                list.add(new Name("a"));
+                list.add(new Name("b"));
+                listChanges.clear();
+                iterator = list.listIterator();
+
+                iterator.add(new Name("x"));
+
+                assertEquals(1, listChanges.size());
+                assertEquals("Name ADDITION to/from NodeList at position 0", listChanges.get(0));
+            }
+
+            @Test
             void whenRemove() {
                 iterator.add(new Name("abc"));
 

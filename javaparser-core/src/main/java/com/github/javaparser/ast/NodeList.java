@@ -637,7 +637,7 @@ public class NodeList<N extends Node>
 
         @Override
         public void add(N n) {
-            notifyElementAdded(innerList.size(), n);
+            notifyElementAdded(iterator.nextIndex(), n);
             own(n);
             iterator.add(n);
         }
