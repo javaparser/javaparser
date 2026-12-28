@@ -48,8 +48,8 @@ class Issue5340Test extends AbstractLexicalPreservingTest {
         cu.getType(0).addMethod("m", Modifier.Keyword.PUBLIC);
 
         assertEquals(
-                "class A {" + EOL + "    int a;" + EOL + "    " + EOL + "    public void m() {" + EOL + "    }" + EOL
-                        + "}" + EOL,
+                "class A {" + EOL + "    int a;" + EOL + EOL + "    public void m() {" + EOL + "    }" + EOL + "}"
+                        + EOL,
                 LexicalPreservingPrinter.print(cu));
     }
 
@@ -87,7 +87,7 @@ class Issue5340Test extends AbstractLexicalPreservingTest {
         cu.getType(0).addField(PrimitiveType.intType(), "b");
 
         assertEquals(
-                "class A {" + EOL + "    int a;" + EOL + "    " + EOL + "    int b;" + EOL + "}" + EOL,
+                "class A {" + EOL + "    int a;" + EOL + EOL + "    int b;" + EOL + "}" + EOL,
                 LexicalPreservingPrinter.print(cu));
     }
 

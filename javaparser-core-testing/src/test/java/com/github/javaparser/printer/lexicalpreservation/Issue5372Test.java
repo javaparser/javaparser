@@ -149,7 +149,7 @@ class Issue5372Test extends AbstractLexicalPreservingTest {
 
         added.removeComment();
 
-        assertPrinted("class A {\n    int a;\n    \n    int b;\n}\n");
+        assertPrinted("class A {\n    int a;\n\n    int b;\n}\n");
     }
 
     @Test
@@ -158,14 +158,14 @@ class Issue5372Test extends AbstractLexicalPreservingTest {
 
         added.setLineComment(" c");
 
-        assertPrinted("class A {\n    int a;\n    \n    // c\n    int b;\n}\n");
+        assertPrinted("class A {\n    int a;\n\n    // c\n    int b;\n}\n");
     }
 
     @Test
     void javadocOfMemberTakesTheIndentationOfItsType() {
         addMember("/**\n * b\n */\nint b;");
 
-        assertPrinted("class A {\n    int a;\n    \n    /**\n     * b\n     */\n    int b;\n}\n");
+        assertPrinted("class A {\n    int a;\n\n    /**\n     * b\n     */\n    int b;\n}\n");
     }
 
     @Test
@@ -174,7 +174,7 @@ class Issue5372Test extends AbstractLexicalPreservingTest {
 
         added.removeComment();
 
-        assertPrinted("class A {\n    int a;\n    \n    int b;\n}\n");
+        assertPrinted("class A {\n    int a;\n\n    int b;\n}\n");
     }
 
     @Test

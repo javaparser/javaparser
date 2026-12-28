@@ -1983,8 +1983,7 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
                         "",
                         "    void existing() {",
                         "    }",
-                        // The blank line in front of the new member keeps the indentation of the type.
-                        "    ",
+                        "",
                         "    @Deprecated",
                         "    public void added() {",
                         "    }",
@@ -2013,8 +2012,7 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
                         "",
                         "    void existing() {",
                         "    }",
-                        // The blank line in front of the new member keeps the indentation of the type.
-                        "    ",
+                        "",
                         "    // hello",
                         "    public void added() {",
                         "    }",
@@ -2040,7 +2038,7 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
                         "",
                         "    void existing() {",
                         "    }",
-                        "    ",
+                        "",
                         "    @Deprecated",
                         "    private int added;",
                         "}",

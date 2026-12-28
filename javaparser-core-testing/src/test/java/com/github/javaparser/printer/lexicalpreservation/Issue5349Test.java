@@ -48,7 +48,7 @@ class Issue5349Test extends AbstractLexicalPreservingTest {
         cu.getType(0).getMembers().addFirst(parser.parseBodyDeclaration("int z;"));
 
         assertEquals(
-                "class A {\n    int z;\n    \n    /// First.\n    /// Second.\n    int a;\n    int b;\n}\n",
+                "class A {\n    int z;\n\n    /// First.\n    /// Second.\n    int a;\n    int b;\n}\n",
                 LexicalPreservingPrinter.print(cu));
     }
 }

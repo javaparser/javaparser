@@ -84,7 +84,7 @@ class Issue5350Test extends AbstractLexicalPreservingTest {
 
         members().addFirst(parser.parseBodyDeclaration("int z;"));
 
-        assertPrinted("class A {\n    int z;\n    \n    /** Doc. */\n    int a;\n}\n");
+        assertPrinted("class A {\n    int z;\n\n    /** Doc. */\n    int a;\n}\n");
     }
 
     @Test

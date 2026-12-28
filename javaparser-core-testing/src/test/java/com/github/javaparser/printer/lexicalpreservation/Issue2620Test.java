@@ -65,10 +65,9 @@ public class Issue2620Test extends AbstractLexicalPreservingTest {
                 + eol + "    }");
 
         // Note: Expect the platform's EOL character when printing
-        // FIXME: Indentation is bad here.
         String expected = "" + "    public class Foo { //comment"
                 + eol + "        private String newField;"
-                + eol + "        "
+                + eol
                 + eol + "        private String a;"
                 + eol + "        private String b;"
                 + eol + "        private String c;"
