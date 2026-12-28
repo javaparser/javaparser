@@ -34,6 +34,7 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
+import com.github.javaparser.ast.comments.MarkdownComment;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.type.PrimitiveType;
@@ -699,6 +700,45 @@ class PrettyPrinterTest {
 
         CompilationUnit cu = parser.parse(code);
         assertEqualsStringIgnoringEol(code, new DefaultPrettyPrinter().print(cu));
+    }
+
+    @Test
+    public void markdownCommentBuiltInCodeIsIndented() {
+        assertMarkdownComment("/// Doc.\n/// Two.", "    /// Doc.\n    /// Two.\n");
+    }
+
+    @Test
+    public void markdownCommentIndentationOfTheContentIsReplaced() {
+        assertMarkdownComment("  /// Doc.\n  /// Two.", "    /// Doc.\n    /// Two.\n");
+    }
+
+    @Test
+    public void markdownCommentBlankLineIsNotIndented() {
+        assertMarkdownComment("/// Doc.\n\n/// Two.", "    /// Doc.\n\n    /// Two.\n");
+    }
+
+    @Test
+    public void markdownCommentWhitespaceOfTheTextIsKept() {
+        assertMarkdownComment("/// Doc.\n///     code  \n///", "    /// Doc.\n    ///     code  \n    ///\n");
+    }
+
+    // issue 5448
+    @Test
+    public void markdownCommentMadeOnlyOfLineBreaksIsNotPrinted() {
+        assertMarkdownComment("\n", "");
+    }
+
+    /*
+     * Sets a comment with the given content on a field, and checks the lines that both pretty printers print in front of
+     * the field.
+     */
+    private void assertMarkdownComment(String content, String expectedLines) {
+        CompilationUnit cu = parser.parse("class A {\n    int a;\n}\n");
+        cu.findFirst(FieldDeclaration.class).get().setComment(new MarkdownComment(content));
+        String expected = "class A {\n\n" + expectedLines + "    int a;\n}\n";
+
+        assertEqualsStringIgnoringEol(expected, new DefaultPrettyPrinter().print(cu));
+        assertEqualsStringIgnoringEol(expected, new PrettyPrinter().print(cu));
     }
 
     @Test

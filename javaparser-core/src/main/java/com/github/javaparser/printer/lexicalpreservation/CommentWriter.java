@@ -196,7 +196,8 @@ class CommentWriter {
     static TokenTextElement createToken(Comment comment, List<TextElement> indentation) {
         // Not isJavadocComment(): a MarkdownComment is a JavadocComment too, but it is written as a line comment token
         if (comment.isTraditionalJavadocComment()) {
-            String text = indentFollowingJavadocLines(comment.asString(), indentationText(indentation));
+            // The space aligns the leading asterisk of the following lines under the first asterisk of the header
+            String text = indentFollowingLines(comment.asString(), indentationText(indentation) + " ");
             return new TokenTextElement(JAVADOC_COMMENT, text);
         }
         if (comment.isLineComment()) {
@@ -206,25 +207,25 @@ class CommentWriter {
             return new TokenTextElement(MULTI_LINE_COMMENT, comment.asString());
         }
         if (comment.isMarkdownComment()) {
-            return createMarkdownToken(comment);
+            return createMarkdownToken(comment, indentationText(indentation));
         }
         throw new UnsupportedOperationException(
                 "Unknown type of comment: " + comment.getClass().getSimpleName());
     }
 
     /*
-     * The following lines of a Javadoc built in code have no indentation, unlike those of a parsed one. Like the
-     * pretty printer, give every following line that is not blank the indentation of the commented node, followed
-     * by the space that aligns its leading asterisk under the first asterisk of the header.
+     * The following lines of a comment built in code have no indentation, unlike those of a parsed one. Like the pretty
+     * printer, give every following line that is not blank the given indentation, in place of the one it has.
      */
-    private static String indentFollowingJavadocLines(String text, String indentation) {
-        return text.replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation + " ");
+    private static String indentFollowingLines(String text, String indentation) {
+        return text.replaceAll("(\\r\\n|\\r|\\n)[ \\t]*(?=\\S)", "$1" + indentation);
     }
 
     /*
-     * Creates the token of a Markdown comment. The whole content is a single token.
+     * Creates the token of a Markdown comment written on a line that starts with the given indentation. The whole content
+     * is a single token.
      */
-    private static TokenTextElement createMarkdownToken(Comment comment) {
+    private static TokenTextElement createMarkdownToken(Comment comment, String indentation) {
         String content = comment.getContent();
         for (String line : content.split("[\\r\\n]+")) {
             // A line that is neither blank nor a comment would be printed as code
@@ -232,6 +233,8 @@ class CommentWriter {
                 throw new IllegalArgumentException("Expected Markdown comment content format, but got " + comment);
             }
         }
-        return new TokenTextElement(SINGLE_LINE_COMMENT, content);
+        // The first line is already indented, so the indentation it has in the content is removed
+        String text = indentFollowingLines(content.replaceFirst("^[ \\t]+", ""), indentation);
+        return new TokenTextElement(SINGLE_LINE_COMMENT, text);
     }
 }

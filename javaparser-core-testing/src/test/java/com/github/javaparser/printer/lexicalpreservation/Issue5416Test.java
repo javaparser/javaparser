@@ -114,7 +114,7 @@ class Issue5416Test extends AbstractLexicalPreservingTest {
 
         field(1).removeComment();
 
-        assertEquals("class A {\n     /// Doc.\n    int a;\n    int z;\n}\n", LexicalPreservingPrinter.print(cu));
+        assertEquals("class A {\n    /// Doc.\n    int a;\n    int z;\n}\n", LexicalPreservingPrinter.print(cu));
     }
 
     /**
