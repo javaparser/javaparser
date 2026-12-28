@@ -152,7 +152,7 @@ class Issue4376Test extends AbstractLexicalPreservingTest {
 
         members.addLast(members.remove(0));
 
-        assertPrinted("class A {\n    int b;\n    \n    // a\n    int a;\n}\n");
+        assertPrinted("class A {\n    int b;\n\n    // a\n    int a;\n}\n");
     }
 
     @Test
@@ -162,7 +162,7 @@ class Issue4376Test extends AbstractLexicalPreservingTest {
 
         members.addFirst(members.remove(1));
 
-        assertPrinted("class A {\n    // b\n    int b;\n    \n    // a\n    int a;\n}\n");
+        assertPrinted("class A {\n    // b\n    int b;\n\n    // a\n    int a;\n}\n");
     }
 
     @Test
@@ -208,7 +208,7 @@ class Issue4376Test extends AbstractLexicalPreservingTest {
 
         cu.getType(0).addMember(parser.parseBodyDeclaration("/// B\nint b;"));
 
-        assertPrinted("class A {\n    int a;\n    \n    /// B\n    int b;\n}\n");
+        assertPrinted("class A {\n    int a;\n\n    /// B\n    int b;\n}\n");
     }
 
     @Test
@@ -240,7 +240,7 @@ class Issue4376Test extends AbstractLexicalPreservingTest {
         BodyDeclaration<?> moved = cu.getType(0).getMembers().remove(0);
         cu.getType(0).getMember(0).asClassOrInterfaceDeclaration().addMember(moved);
 
-        assertPrinted("class A {\n    class B {\n        int b;\n        \n"
+        assertPrinted("class A {\n    class B {\n        int b;\n\n"
                 + "        /**\n         * A.\n         */\n        int a;\n    }\n}\n");
     }
 

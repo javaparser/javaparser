@@ -99,10 +99,16 @@ public class Difference {
     }
 
     /*
-     * Returns the indentation used after the last line break, or the current indentation if there is no line break
+     * Returns the indentation of the last line that is not empty, or the current indentation if there is no line break
+     * in front of it.
      */
     private List<TextElement> processIndentation(List<TextElement> prevElements) {
-        TextElementList list = new TextElementList(prevElements);
+        // An empty line has no indentation, for example the one that separates two members
+        int end = prevElements.size();
+        while (end > 0 && prevElements.get(end - 1).isNewline()) {
+            end--;
+        }
+        TextElementList list = new TextElementList(prevElements.subList(0, end));
         int eolIndex = list.findLast(TextElement::isNewline);
         if (eolIndex < 0) return indentation.getCurrent();
         // Find consecutive space characters after the EOL element
@@ -932,7 +938,9 @@ public class Difference {
         boolean isPreviousElementNewline =
                 (originalIndex > 0) && originalElements.get(originalIndex - 1).isNewline();
         if (isPreviousElementNewline) {
-            List<TextElement> elements = processIndentation(originalElements.subList(0, originalIndex - 1));
+            // An end of line added after another one makes an empty line, which is not indented
+            List<TextElement> elements =
+                    addedTextElement.isNewline() ? Collections.emptyList() : indentationOfAddedLine(originalIndex);
             boolean nextIsRightBrace = nextIsRightBrace(originalIndex);
             for (TextElement e : elements) {
                 if (!nextIsRightBrace
@@ -1043,11 +1051,36 @@ public class Difference {
             boolean followedByUnindent = isFollowedByUnindent(diffElements, diffIndex);
             boolean nextIsRightBrace = nextIsRightBrace(originalIndex);
             boolean nextIsNewLine = originalElements.get(originalIndex).isNewline();
-            if ((!nextIsNewLine && !nextIsRightBrace) || followedByUnindent) {
+            // An element added after this end of line writes its own indentation
+            boolean nextIsAdded = !isLastElement(diffElements, diffIndex)
+                    && nextDiffElement(diffElements, diffIndex).isAdded();
+            if ((!nextIsNewLine && !nextIsRightBrace && !nextIsAdded) || followedByUnindent) {
                 originalIndex = adjustIndentation(nodeText, originalIndex, followedByUnindent);
             }
         }
         diffIndex++;
+    }
+
+    /*
+     * Returns the indentation of an element added at the start of the line of the given index: the one of the node that
+     * follows, or the one of the line above when there is none. The line above is not enough, because the one of the
+     * first member of a type opens this type:
+     *   class A {
+     *
+     *       int a; // added
+     *
+     *       int b;
+     *   }
+     */
+    private List<TextElement> indentationOfAddedLine(int index) {
+        int next = index;
+        while (next < originalElements.size() && originalElements.get(next).isWhiteSpaceOrComment()) {
+            next++;
+        }
+        if (next < originalElements.size() && originalElements.get(next).isChild()) {
+            return IndentationCalculator.computeFromPrecedingElements(originalElements.subList(0, next));
+        }
+        return processIndentation(originalElements.subList(0, index - 1));
     }
 
     /*

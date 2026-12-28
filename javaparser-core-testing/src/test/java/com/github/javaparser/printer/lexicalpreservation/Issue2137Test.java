@@ -36,7 +36,7 @@ public class Issue2137Test extends AbstractLexicalPreservingTest {
         String expected = "public class Foo {\n" + "  void mymethod1() {}\n"
                 + "  void mymethod3() {\n"
                 + "  }\n"
-                + "  \n"
+                + "\n"
                 + "  void mymethod2() {}\n"
                 + "}";
         ClassOrInterfaceDeclaration cid = cu.getClassByName("Foo").get();

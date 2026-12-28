@@ -306,7 +306,6 @@ class Issue5373Test extends AbstractLexicalPreservingTest {
     // Verifies the printed source of the cloned method, and that the original one is unchanged
     private void assertClonedMethodPrinted(String expectedClone) {
         assertEquals(
-                "class A {\n" + COMMENTED_METHOD + "    \n" + expectedClone + "}\n",
-                LexicalPreservingPrinter.print(cu));
+                "class A {\n" + COMMENTED_METHOD + "\n" + expectedClone + "}\n", LexicalPreservingPrinter.print(cu));
     }
 }

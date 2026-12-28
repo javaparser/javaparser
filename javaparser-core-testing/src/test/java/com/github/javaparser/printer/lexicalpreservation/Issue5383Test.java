@@ -254,10 +254,10 @@ class Issue5383Test extends AbstractLexicalPreservingTest {
      * Checks the lines printed after the method, given without the indentation of the class.
      */
     private void assertMember(String... lines) {
-        // The separator in front of an added member has spaces, and an empty line has none
+        // An empty line has no indentation
         String member = ("    " + String.join("\n    ", lines)).replace("\n    \n", "\n\n");
         assertEquals(
-                "class A {\n    void m() {\n        int a;\n    }\n    \n" + member + "\n}\n",
+                "class A {\n    void m() {\n        int a;\n    }\n\n" + member + "\n}\n",
                 LexicalPreservingPrinter.print(cu));
     }
 }
