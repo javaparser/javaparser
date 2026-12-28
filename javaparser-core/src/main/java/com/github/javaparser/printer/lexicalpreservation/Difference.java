@@ -22,11 +22,13 @@ package com.github.javaparser.printer.lexicalpreservation;
 
 import static com.github.javaparser.GeneratedJavaParserConstants.LBRACE;
 import static com.github.javaparser.GeneratedJavaParserConstants.RBRACE;
+import static com.github.javaparser.GeneratedJavaParserConstants.SPACE;
 
 import com.github.javaparser.TokenTypes;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
+import com.github.javaparser.printer.concretesyntaxmodel.CsmToken;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
 import com.github.javaparser.utils.LineSeparator;
@@ -319,7 +321,14 @@ public class Difference {
         boolean isLeftOverElement = false;
         if (diffIndex < diffElements.size() && cursor.isAtEnd()) {
             DifferenceElement diffElement = diffElements.get(diffIndex);
-            if (diffElement.isKept()) {
+            if (isLineBreak(diffElement) && isAtEndOfSharedLine()) {
+                // The line is shared: a line break of the model is not written, an added node is only separated by a
+                // space
+                if (isFollowedByAddedNode() && !cursor.previousIs(TextElement::isSpaceOrTab)) {
+                    insert(new TokenTextElement(SPACE, " "));
+                }
+                diffIndex++;
+            } else if (diffElement.isKept()) {
                 diffIndex++;
             } else if (diffElement.isAdded()) {
                 Added addedElement = (Added) diffElement;
@@ -754,7 +763,11 @@ public class Difference {
      */
     private void applyKeptDiffElement(
             Kept kept, TextElement originalElement, boolean originalElementIsChild, boolean originalElementIsToken) {
-        if (kept.isNewLine() && originalElement.isComment() && startsLine()) {
+        if ((isLineBreak(kept) || kept.isIndent()) && isFollowedByAddedNode() && isCommentOfNextNodeOfTheLine()) {
+            // The comment stays with its node, so the added node is written before it: "{ /* c */ a(); }" becomes
+            // "{ added(); /* c */ a(); }"
+            diffIndex++;
+        } else if (kept.isNewLine() && originalElement.isComment() && startsLine()) {
             // The end of line of the model is not in the source code: it must not be searched after the comment
             diffIndex++;
         } else if (originalElement.isComment()) {
@@ -812,6 +825,107 @@ public class Difference {
     }
 
     /*
+     * Returns true if the cursor is on a line that the source code shares between several elements: after a node of this
+     * line, or between a left brace and a node. A node added there stays on this line, because the lexical preservation
+     * keeps the layout of the source code:
+     *   { a(); b(); }   becomes   { added(); a(); b(); }   or   { a(); added(); b(); }   or   { a(); b(); added(); }
+     * The nodes and the braces added by this difference are not in the source code, so they are ignored. An empty block
+     * "{ }" has no node to share its line with: it is opened on several lines.
+     */
+    private boolean isOnSharedLine() {
+        return cursor.findPrevious(element ->
+                        element.isNewline() || ((element.isChild() || element.isToken(LBRACE)) && !isAdded(element)))
+                .filter(element -> element.isChild() || (element.isToken(LBRACE) && isInlined()))
+                .isPresent();
+    }
+
+    /*
+     * Same as isOnSharedLine(), when the cursor is at the end of the text of the node: the line continues in the text of the
+     * ancestors. For example the entry "case 1: a();" shares its line in "switch (x) { case 1: a(); case 2: b(); }".
+     *
+     * At the end of the file nothing follows, so the line is shared when the source code writes several nodes on it.
+     */
+    private boolean isAtEndOfSharedLine() {
+        if (!isOnSharedLine()) {
+            return false;
+        }
+        return findNextElementAfter(node).map(next -> !next.isNewline()).orElseGet(this::hasSeveralNodesOnLastLine);
+    }
+
+    /*
+     * Returns the first element written after the node in the text of its ancestors, except the spaces and the comments.
+     */
+    private Optional<TextElement> findNextElementAfter(Node child) {
+        NodeText parentText = child.getParentNode().flatMap(NodeText::of).orElse(null);
+        int childIndex = parentText == null ? NodeText.NOT_FOUND : parentText.tryToFindChild(child);
+        if (childIndex == NodeText.NOT_FOUND) {
+            return Optional.empty();
+        }
+        List<TextElement> elements = parentText.getElements();
+        for (int i = childIndex + 1; i < elements.size(); i++) {
+            if (!elements.get(i).isSpaceOrTab() && !elements.get(i).isComment()) {
+                return Optional.of(elements.get(i));
+            }
+        }
+        return child.getParentNode().flatMap(this::findNextElementAfter);
+    }
+
+    /*
+     * Returns true if the source code writes at least two nodes on the last line of the text.
+     */
+    private boolean hasSeveralNodesOnLastLine() {
+        List<TextElement> elements = nodeText.getElements();
+        int nodes = 0;
+        for (int i = elements.size() - 1; i >= 0 && !elements.get(i).isNewline(); i--) {
+            if (elements.get(i).isChild() && !isAdded(elements.get(i))) {
+                nodes++;
+            }
+        }
+        return nodes > 1;
+    }
+
+    /*
+     * Returns true if the element is a line break of the text to print.
+     */
+    private boolean isLineBreak(DifferenceElement element) {
+        return !element.isRemoved()
+                && element.getElement() instanceof CsmToken
+                && ((CsmToken) element.getElement()).isNewLine();
+    }
+
+    /*
+     * Returns true if a node is added after the current difference element, with only line breaks and indentations of the
+     * model between them.
+     */
+    private boolean isFollowedByAddedNode() {
+        return diffElements.stream()
+                .skip(diffIndex + 1L)
+                .filter(element -> !isLineBreak(element) && !(element.getElement() instanceof CsmIndent))
+                .findFirst()
+                .filter(element -> element.isAdded() && element.isChild())
+                .isPresent();
+    }
+
+    /*
+     * Returns true if the current element is the comment of the next node and if this node is on the same line.
+     */
+    private boolean isCommentOfNextNodeOfTheLine() {
+        return cursor.findNext(element -> element.isNewline() || element.isChild())
+                .filter(TextElement::isChild)
+                .filter(element -> isCommentOf(((ChildTextElement) element).getChild(), cursor.current()))
+                .isPresent();
+    }
+
+    /*
+     * Returns true if the element is a node or a token added by this difference.
+     */
+    private boolean isAdded(TextElement element) {
+        return diffElements.stream()
+                .anyMatch(diffElement ->
+                        diffElement.isAdded() && diffElement.getElement().isCorrespondingElement(element));
+    }
+
+    /*
      * Returns true if the given element is the comment of the given node.
      */
     private boolean isCommentOf(Node node, TextElement element) {
@@ -860,6 +974,8 @@ public class Difference {
      *     <li>Placing new elements correctly around trailing comments.</li>
      *     <li>Adjusting indentation when inserting elements after existing
      *         line breaks.</li>
+     *     <li>Keeping on their line the nodes that the source code writes on the same
+     *         line: no line break is added around the added node.</li>
      * </ul>
      *
      * {@code cursor} advances as elements are inserted or existing elements
@@ -882,6 +998,15 @@ public class Difference {
             return;
         }
         TextElement addedTextElement = added.toTextElement();
+        if (addedTextElement.isNewline() && isOnSharedLine()) {
+            // The layout of the source code wins over the one of the model: "package foo; class A {}" becomes
+            // "package foo; import a.B; class A {}", without the line breaks that the model writes after an import
+            if (!cursor.previousIs(TextElement::isSpaceOrTab)) {
+                insert(new TokenTextElement(SPACE, " "));
+            }
+            diffIndex++;
+            return;
+        }
         boolean used = false;
         boolean isPreviousElementNewline = cursor.previousIs(TextElement::isNewline);
         if (isPreviousElementNewline) {
@@ -898,7 +1023,8 @@ public class Difference {
                     insert(e);
                 }
             }
-        } else if (isAfterLBrace() && !isAReplacement(diffIndex)) {
+        } else if (isAfterLBrace() && !isOnSharedLine() && !isAReplacement(diffIndex)) {
+            // The block is empty, or its brace is added by this difference: it is opened on several lines
             if (addedTextElement.isNewline()) {
                 used = true;
             }
@@ -930,9 +1056,10 @@ public class Difference {
             boolean currentIsNewline = cursor.current().isNewline();
             boolean isFirstElement = cursor.isAtStart();
             boolean previousIsWhiteSpace = cursor.previousIs(TextElement::isWhiteSpace);
-            // A comment that starts its line belongs to the next node, if any
+            // A comment that starts its line, or that is the one of the next node, belongs to this next node
             boolean commentIsBeforeAddedElement = currentIsAComment
                     && !(startsLine() && isFollowedByNode())
+                    && !isCommentOfNextNodeOfTheLine()
                     && addedTextElement.getRange().isPresent()
                     && cursor.current()
                             .getRange()
