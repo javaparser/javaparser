@@ -1133,7 +1133,17 @@ public class ConcreteSyntaxModel {
                                 ObservableProperty.PACKAGE_DECLARATION,
                                 IS_PRESENT,
                                 sequence(child(ObservableProperty.PACKAGE_DECLARATION), newline(), newline())),
-                        list(ObservableProperty.IMPORTS, newline(), none(), sequence(newline(), newline())),
+                        list(
+                                ObservableProperty.IMPORTS,
+                                newline(),
+                                none(),
+                                sequence(
+                                        newline(),
+                                        conditional(
+                                                TYPES,
+                                                IS_NOT_EMPTY,
+                                                newline(),
+                                                conditional(ObservableProperty.MODULE, IS_PRESENT, newline())))),
                         list(TYPES, newline(), newline(), none(), newline()),
                         child(ObservableProperty.MODULE),
                         orphanCommentsEnding()));
