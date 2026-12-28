@@ -21,9 +21,7 @@
 package com.github.javaparser.printer.lexicalpreservation;
 
 import com.github.javaparser.printer.concretesyntaxmodel.CsmElement;
-import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmToken;
-import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
 
 public class Added implements DifferenceElement {
 
@@ -71,18 +69,6 @@ public class Added implements DifferenceElement {
         return false;
     }
 
-    public boolean isIndent() {
-        return element instanceof CsmIndent;
-    }
-
-    public boolean isUnindent() {
-        return element instanceof CsmUnindent;
-    }
-
-    private boolean isToken() {
-        return element instanceof CsmToken;
-    }
-
     public TextElement toTextElement() {
         if (element instanceof LexicalDifferenceCalculator.CsmChild) {
             return new ChildTextElement(((LexicalDifferenceCalculator.CsmChild) element).getChild());
@@ -101,12 +87,5 @@ public class Added implements DifferenceElement {
     @Override
     public DifferenceElement replaceEolTokens(CsmElement lineSeparator) {
         return isNewLine() ? new Added(lineSeparator) : this;
-    }
-
-    /*
-     * Return true if the wrapped {@code CsmElement} is a new line token
-     */
-    public boolean isNewLine() {
-        return isToken() && ((CsmToken) element).isNewLine();
     }
 }
