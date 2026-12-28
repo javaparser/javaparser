@@ -1837,20 +1837,15 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) {
             return;
         }
-        final String commentContent = normalizeEolInTextBlock(
-                n.getContent(),
-                getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
-        String[] lines = commentContent.split("\\R");
-        for (int i = 0; i < (lines.length - 1); i++) {
-            printer.print(n.getHeader());
-            printer.print(lines[i]);
-            // Avoids introducing indentation in markdown comments. ie: do not use println() as it would trigger
-            // indentation
-            // at the next print call.
-            printer.print(getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asValue());
+        for (String line : n.getContent().split("\\R")) {
+            if (line.trim().isEmpty()) {
+                // No indentation on a blank line
+                printer.println();
+            } else {
+                // The printer indents every line, in place of the indentation of the source
+                printer.println(line.replaceFirst("^[ \\t]+", ""));
+            }
         }
-        printer.print(n.getHeader());
-        printer.println(lines[lines.length - 1]);
     }
 
     @Override
