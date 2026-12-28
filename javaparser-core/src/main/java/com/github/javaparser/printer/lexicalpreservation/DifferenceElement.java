@@ -20,7 +20,13 @@
  */
 package com.github.javaparser.printer.lexicalpreservation;
 
+import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.printer.concretesyntaxmodel.CsmElement;
+import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
+import com.github.javaparser.printer.concretesyntaxmodel.CsmToken;
+import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
+import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
 
 public interface DifferenceElement {
 
@@ -47,8 +53,77 @@ public interface DifferenceElement {
 
     boolean isKept();
 
+    /**
+     * Returns true if the element is a node.
+     */
     default boolean isChild() {
-        return getElement() instanceof LexicalDifferenceCalculator.CsmChild;
+        return getElement() instanceof CsmChild;
+    }
+
+    /**
+     * Returns true if the element is a node of a primitive type.
+     */
+    default boolean isPrimitiveType() {
+        return isChild() && getChild() instanceof PrimitiveType;
+    }
+
+    /**
+     * Returns true if the element is a token.
+     */
+    default boolean isToken() {
+        return getElement() instanceof CsmToken;
+    }
+
+    /**
+     * Returns true if the element is an end of line token.
+     */
+    default boolean isNewLine() {
+        return isToken() && ((CsmToken) getElement()).isNewLine();
+    }
+
+    /**
+     * Returns true if the element is a space, a tab or an end of line token.
+     */
+    default boolean isWhiteSpace() {
+        return isToken() && ((CsmToken) getElement()).isWhiteSpace();
+    }
+
+    /**
+     * Returns true if the element is an indentation.
+     */
+    default boolean isIndent() {
+        return getElement() instanceof CsmIndent;
+    }
+
+    /**
+     * Returns true if the element is an unindentation.
+     */
+    default boolean isUnindent() {
+        return getElement() instanceof CsmUnindent;
+    }
+
+    /**
+     * Returns the node of this element.
+     *
+     * @throws IllegalStateException if the element is not a node
+     */
+    default Node getChild() {
+        if (isChild()) {
+            return ((CsmChild) getElement()).getChild();
+        }
+        throw new IllegalStateException(getClass().getSimpleName() + " is not a " + CsmChild.class.getSimpleName());
+    }
+
+    /**
+     * Returns the token type of this element.
+     *
+     * @throws IllegalStateException if the element is not a token
+     */
+    default int getTokenType() {
+        if (isToken()) {
+            return ((CsmToken) getElement()).getTokenType();
+        }
+        throw new IllegalStateException(getClass().getSimpleName() + " is not a " + CsmToken.class.getSimpleName());
     }
 
     /*

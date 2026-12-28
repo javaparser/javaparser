@@ -27,10 +27,6 @@ import static com.github.javaparser.GeneratedJavaParserConstants.SPACE;
 import com.github.javaparser.TokenTypes;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.comments.Comment;
-import com.github.javaparser.printer.concretesyntaxmodel.CsmIndent;
-import com.github.javaparser.printer.concretesyntaxmodel.CsmToken;
-import com.github.javaparser.printer.concretesyntaxmodel.CsmUnindent;
-import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
 import com.github.javaparser.utils.LineSeparator;
 import java.util.*;
 
@@ -179,7 +175,7 @@ public class Difference {
      * keeps it: for example the space between the type and the variables of "int a, b;" when the type is removed
      */
     private boolean isKeptWhiteSpace(DifferenceElement element) {
-        return element instanceof Kept && ((Kept) element).isWhiteSpace();
+        return element.isKept() && element.isWhiteSpace();
     }
 
     private boolean isRemovingIndentationActivable(RemovedGroup removedGroup) {
@@ -269,7 +265,7 @@ public class Difference {
     private void writeCommentsOfAddedNodes() {
         for (DifferenceElement diffElement : diffElements) {
             if (diffElement.isAdded() && diffElement.isChild()) {
-                Node child = ((CsmChild) diffElement.getElement()).getChild();
+                Node child = diffElement.getChild();
                 NodeTextProvider.writeCommentOfChild(child, node, nodeText);
             }
         }
@@ -576,18 +572,14 @@ public class Difference {
                                 && removed.isNewLine()))) {
             remove();
             diffIndex++;
-        } else if ((removed.isWhiteSpaceNotEol()
-                        || removed.getElement() instanceof CsmIndent
-                        || removed.getElement() instanceof CsmUnindent)
+        } else if ((removed.isWhiteSpaceNotEol() || removed.isIndent() || removed.isUnindent())
                 && originalElement.isSpaceOrTab()) {
             // remove the current space
             remove();
         } else if (originalElement.isComment()) {
             // The comment is not the one of a removed node, or its node is removed later: it is not removed here. The
             // model does not describe it, so a white space of the model is not searched after it
-            if (removed.isWhiteSpace()
-                    || removed.getElement() instanceof CsmIndent
-                    || removed.getElement() instanceof CsmUnindent) {
+            if (removed.isWhiteSpace() || removed.isIndent() || removed.isUnindent()) {
                 diffIndex++;
             } else {
                 cursor.moveForward();
@@ -608,9 +600,7 @@ public class Difference {
             } else {
                 throw new UnsupportedOperationException("removed " + removed.getElement() + " vs " + originalElement);
             }
-        } else if (removed.isWhiteSpace()
-                || removed.getElement() instanceof CsmIndent
-                || removed.getElement() instanceof CsmUnindent) {
+        } else if (removed.isWhiteSpace() || removed.isIndent() || removed.isUnindent()) {
             diffIndex++;
         } else if (originalElement.isWhiteSpace()) {
             cursor.moveForward();
@@ -763,7 +753,7 @@ public class Difference {
      */
     private void applyKeptDiffElement(
             Kept kept, TextElement originalElement, boolean originalElementIsChild, boolean originalElementIsToken) {
-        if ((isLineBreak(kept) || kept.isIndent()) && isFollowedByAddedNode() && isCommentOfNextNodeOfTheLine()) {
+        if ((kept.isNewLine() || kept.isIndent()) && isFollowedByAddedNode() && isCommentOfNextNodeOfTheLine()) {
             // The comment stays with its node, so the added node is written before it: "{ /* c */ a(); }" becomes
             // "{ added(); /* c */ a(); }"
             diffIndex++;
@@ -772,7 +762,7 @@ public class Difference {
             diffIndex++;
         } else if (originalElement.isComment()) {
             cursor.moveForward();
-        } else if (kept.isChild() && ((CsmChild) kept.getElement()).getChild() instanceof Comment) {
+        } else if (kept.isChild() && kept.getChild() instanceof Comment) {
             diffIndex++;
         } else if (kept.isChild() && originalElementIsChild) {
             diffIndex++;
@@ -782,8 +772,8 @@ public class Difference {
             // one of the source code: it has replaced it before the setup, which has left the tokens to the parent
             if (originalElement.isIdentifier() || originalElement.isPrimitive()) {
                 throw new IllegalStateException("The tree was changed before the setup of the lexical preservation: \""
-                        + ((CsmChild) kept.getElement()).getChild() + "\" is not in the source code, where \""
-                        + originalElement.expand() + "\" is written");
+                        + kept.getChild() + "\" is not in the source code, where \"" + originalElement.expand()
+                        + "\" is written");
             }
             // The other tokens are kept: for example a space or an unexpected semicolon
             cursor.moveForward();
@@ -888,9 +878,7 @@ public class Difference {
      * Returns true if the element is a line break of the text to print.
      */
     private boolean isLineBreak(DifferenceElement element) {
-        return !element.isRemoved()
-                && element.getElement() instanceof CsmToken
-                && ((CsmToken) element.getElement()).isNewLine();
+        return !element.isRemoved() && element.isNewLine();
     }
 
     /*
@@ -900,7 +888,7 @@ public class Difference {
     private boolean isFollowedByAddedNode() {
         return diffElements.stream()
                 .skip(diffIndex + 1L)
-                .filter(element -> !isLineBreak(element) && !(element.getElement() instanceof CsmIndent))
+                .filter(element -> !isLineBreak(element) && !element.isIndent())
                 .findFirst()
                 .filter(element -> element.isAdded() && element.isChild())
                 .isPresent();
@@ -1149,7 +1137,7 @@ public class Difference {
         int nextIndexValue = diffIndex + 1;
         return (nextIndexValue) < diffElements.size()
                 && diffElements.get(nextIndexValue).isAdded()
-                && diffElements.get(nextIndexValue).getElement() instanceof CsmUnindent;
+                && diffElements.get(nextIndexValue).isUnindent();
     }
 
     /*
