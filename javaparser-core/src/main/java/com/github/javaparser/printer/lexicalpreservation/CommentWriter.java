@@ -122,11 +122,11 @@ class CommentWriter {
      * When this text ends before the line, the line continues in the text of the parent of the container: for example,
      * the comment of the last statement of a switch entry is in the text of the switch.
      */
-    static void removeFromRestOfLine(NodeText containerText, int startIndex, Comment comment, Node container) {
+    static void removeFromRestOfLine(NodeText containerText, int startIndex, Node removed, Node container) {
         List<TextElement> elements = containerText.getElements();
         int index = startIndex;
         while (index < elements.size() && !elements.get(index).isNewline()) {
-            if (elements.get(index).isNode(comment)) {
+            if (elements.get(index).isCommentWithin(removed)) {
                 containerText.removeElement(index);
                 // The spaces before the start index are not the ones of the comment: they may indent the line
                 while (index > startIndex && elements.get(index - 1).isSpaceOrTab()) {
@@ -144,7 +144,7 @@ class CommentWriter {
         }
         int containerIndex = parentText.tryToFindChild(container);
         if (containerIndex != NodeText.NOT_FOUND) {
-            removeFromRestOfLine(parentText, containerIndex + 1, comment, parent);
+            removeFromRestOfLine(parentText, containerIndex + 1, removed, parent);
         }
     }
 

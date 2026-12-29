@@ -32,7 +32,7 @@ public class Issue3796Test extends AbstractLexicalPreservingTest {
     @Test
     void test() {
         considerCode("public class MyClass {\n" + "	/** Comment */ \n" + "	@Rule String s0; \n" + "}");
-        String expected = "public class MyClass {\n" + "\n" + "}";
+        String expected = "public class MyClass {\n" + "}";
 
         List<FieldDeclaration> fields = cu.findAll(FieldDeclaration.class);
         FieldDeclaration field = fields.get(0);

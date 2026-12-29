@@ -45,6 +45,13 @@ public abstract class TextElement implements TextElementMatcher, PrintableTextEl
 
     abstract boolean isNode(Node node);
 
+    /**
+     * Returns true if this is a comment of the given node, or of one of its descendants.
+     */
+    boolean isCommentWithin(Node node) {
+        return false;
+    }
+
     public abstract boolean isLiteral();
 
     public abstract boolean isWhiteSpace();

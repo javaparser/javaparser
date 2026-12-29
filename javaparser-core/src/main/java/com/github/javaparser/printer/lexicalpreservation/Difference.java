@@ -372,7 +372,7 @@ public class Difference {
         Map<Integer, List<Removed>> removedElementsMap = groupConsecutiveRemovedElements();
         List<RemovedGroup> removedGroups = new ArrayList<>();
         for (Map.Entry<Integer, List<Removed>> entry : removedElementsMap.entrySet()) {
-            removedGroups.add(RemovedGroup.of(entry.getKey(), entry.getValue()));
+            removedGroups.add(RemovedGroup.of(entry.getValue()));
         }
         Map<Removed, RemovedGroup> map = new HashMap<>();
         for (RemovedGroup removedGroup : removedGroups) {
@@ -420,11 +420,15 @@ public class Difference {
      *         represent the corresponding child node, the original child
      *         is removed and {@code diffIndex} advances.</li>
      *
-     *     <li><b>Associated comments:</b> When removing a child that has
-     *         an associated comment, the comment can also be removed.
-     *         Removing that comment does not consume the current removal.
-     *         Processing continues at the same position of {@code cursor}
-     *         and with the same {@code diffIndex}.</li>
+     *     <li><b>Associated comments:</b> The comment of the removed child, or
+     *         of one of its descendants, is removed too. A comment in front of
+     *         the child is met first: removing it does not consume the current
+     *         removal, so the child is removed at the next step.</li>
+     *
+     *     <li><b>Shared lines:</b> When other elements stay on the line of the
+     *         removed child, as in {@code a(); b();}, only the spaces of the
+     *         child are removed: this line and its end are kept. The line breaks
+     *         of the model that follow the child are consumed.</li>
      *
      *     <li><b>Other comments:</b> A comment that is not the one of the
      *         removed child is preserved. {@code diffIndex} advances if the
@@ -505,10 +509,21 @@ public class Difference {
                 indentationTokens = NodeTextProvider.findIndentation(startingNodeForFindingIndentation);
             }
             remove();
-            // The comment of the removed node may be written further on the line: "B, // b"
-            removed.getChild()
-                    .getComment()
-                    .ifPresent(comment -> CommentWriter.removeFromRestOfLine(nodeText, cursor.index(), comment, node));
+            // The parser gives a line comment to the node written before it on the line, even after a separator: the
+            // comment of "B, // b" is the one of B, so it is removed with B. A block comment is given to the next node
+            // or to the container, so it is kept
+            CommentWriter.removeFromRestOfLine(nodeText, cursor.index(), removed.getChild(), node);
+            // A statement, a member, an import... has its own line in the model, but not always in the source code
+            if (removedGroup.isSeparatedByLineBreaks()) {
+                if (!isAloneOnLine()) {
+                    // The node shares its line with other elements of the source code: this line and its end are kept
+                    removeSpacesOfNodeOnSharedLine();
+                    skipRemovedLineBreaks();
+                    diffIndex++;
+                    return;
+                }
+                removeSpacesOfLine();
+            }
             // When we don't try to remove a complete line
             // and removing the element is not the first action of a replacement (removal followed by addition)
             // (in the latter case we keep the indentation)
@@ -530,15 +545,10 @@ public class Difference {
                     cursor.moveBack();
                 }
             }
-            // We need to know if, in the original list of elements, the deleted child node is immediately followed
-            // by the same comment.
-            // If so, it should also be deleted.
-            if (isFollowedByComment()) {
-                // The spaces between the node and its comment are removed too
-                while (cursor.current().isSpaceOrTab()) {
-                    remove();
-                }
-                remove();
+            // The comment that follows belongs to another node: it takes the place of the removed one, "f(1 /* c */)"
+            // becomes "f(/* c */)"
+            if (isFollowedByComment() && !isReplaced(diffIndex)) {
+                removeSpaces();
             }
             if (isRemovingIndentationActivable(removedGroup)) {
                 // Since the element has been deleted we try to start the analysis from the previous element
@@ -561,10 +571,10 @@ public class Difference {
         } else if (removed.isChild() && isCommentOf(removed.getChild(), originalElement)) {
             // The comment is written before its node: it is removed first, and the node is removed at the next step
             remove();
-            removeEndOfCommentLine();
-            if (isRemovingIndentationActivable(removedGroup)) {
-                considerRemovingIndentation();
-            }
+            removeSpacesBetweenCommentAndNode();
+        } else if (removed.isWhiteSpaceNotEol() && cursor.previousIs(TextElement::isComment)) {
+            // The space that followed the separator now follows the comment: "f(1 /* c */, 2)" becomes "f(/* c */ 2)"
+            diffIndex++;
         } else if (removed.isToken()
                 && originalElementIsToken
                 && ( // handle EOLs separately as their token kind might not be equal. This is because the
@@ -578,9 +588,9 @@ public class Difference {
                                 && removed.isNewLine()))) {
             remove();
             diffIndex++;
-        } else if ((removed.isWhiteSpaceNotEol() || removed.isIndent() || removed.isUnindent())
+        } else if ((removed.isWhiteSpaceNotEol() || (removed.isIndent() && !removedGroup.isSeparatedByLineBreaks()))
                 && originalElement.isSpaceOrTab()) {
-            // remove the current space
+            // remove the current space. The indentation of a node that has its own line is removed with this node
             remove();
         } else if (originalElement.isComment()) {
             // The comment is not the one of a removed node, or its node is removed later: it is not removed here. The
@@ -626,59 +636,88 @@ public class Difference {
         } else {
             throw new UnsupportedOperationException("removed " + removed.getElement() + " vs " + originalElement);
         }
-        cleanTheLineOfLeftOverSpace(removedGroup, removed);
     }
 
     /*
-     * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. When
-     * another element replaces the commented one, the spaces in front of the commented one are removed too, because the
-     * spaces in front of the comment are kept for the new element. It is the same for the first element of a list, because
-     * the spaces after the opening bracket are kept.
+     * Returns true if only spaces or tabs are written on the line of the cursor.
      */
-    private void removeEndOfCommentLine() {
-        // The comment ended its line, so this end of line is removed with it
-        if (cursor.currentIs(TextElement::isNewline)) {
-            remove();
-        }
-        // The space that separated the comment from its node: "(/* c */ a, b)" becomes "(b)", and not "( b)"
-        while ((isReplaced(diffIndex) || isAfterToken(LPAREN, LT)) && cursor.currentIs(TextElement::isSpaceOrTab)) {
-            remove();
+    private boolean isAloneOnLine() {
+        return startsLine()
+                && cursor.findNext(element -> !element.isSpaceOrTab())
+                        .map(TextElement::isNewline)
+                        .orElse(true);
+    }
+
+    /*
+     * Removes the spaces and tabs of the line of the cursor, on which nothing else is written. When the text of the node
+     * ends there, the end of this line is in the text of the parent, so the previous end of line is removed instead: for
+     * example after the last statement of a switch entry. It is kept when the parent continues the line, because it may
+     * end a line comment: "case 1: a(); // c", then "b(); case 2:".
+     */
+    private void removeSpacesOfLine() {
+        removeSpaces();
+        removePreviousSpaces();
+        if (cursor.isAtEnd()
+                && cursor.previousIs(TextElement::isNewline)
+                && findNextElementAfter(node).filter(TextElement::isNewline).isPresent()) {
+            removePrevious();
         }
     }
 
-    /**
-     * Cleans the line of left over space if there is unnecessary indentation and the element will not be replaced
+    /*
+     * Removes the spaces of a node that has just been removed from a line on which other elements stay. The indentation
+     * is kept when the node was the first one of the line, and the text that follows the node is kept otherwise:
+     *   "    a(); b();" without a() becomes "    b();"
+     *   "    a(); b(); c();" without b() becomes "    a(); c();"
      */
-    private void cleanTheLineOfLeftOverSpace(RemovedGroup removedGroup, Removed removed) {
-        if (cursor.isAtEnd()) {
-            // if all elements were already processed there is nothing to do
-            return;
+    private void removeSpacesOfNodeOnSharedLine() {
+        if (startsLine()) {
+            removeSpaces();
+        } else {
+            removePreviousSpaces();
         }
-        // we dont want to remove the indentation if the last removed element is a newline
-        // because in this case we are trying to remove the indentation of the next child element
-        if (!removedGroup.isProcessed()
-                && removedGroup.isLastElement(removed)
-                && removedGroup.isACompleteLine()
-                && !removed.isNewLine()) {
-            Integer lastElementIndex = removedGroup.getLastElementIndex();
-            Optional<Integer> indentation = removedGroup.getIndentation();
-            if (indentation.isPresent() && !isReplaced(lastElementIndex)) {
-                for (int i = 0; i < indentation.get(); i++) {
-                    if (cursor.current().isSpaceOrTab()) {
-                        // If the current element is a space, remove it
-                        remove();
-                    } else if (cursor.previousIs(TextElement::isSpaceOrTab)) {
-                        // If the current element is not a space itself we remove the space in front of (before) it
-                        removePrevious();
-                    }
-                    // Remove remaining newline character if needed
-                    if (cursor.current().isNewline()) {
-                        remove();
-                    }
-                }
-            }
-            // Mark RemovedGroup as processed
-            removedGroup.processed();
+    }
+
+    /*
+     * Removes the spaces and tabs that precede the cursor.
+     */
+    private void removePreviousSpaces() {
+        while (cursor.previousIs(TextElement::isSpaceOrTab)) {
+            removePrevious();
+        }
+    }
+
+    /*
+     * Skips the line breaks that the model removes with the current node. They are not the end of the line of the source
+     * code, which still ends the elements that stay on this line.
+     */
+    private void skipRemovedLineBreaks() {
+        while (!isLastElement(diffElements, diffIndex)
+                && nextDiffElement(diffElements, diffIndex).isRemoved()
+                && nextDiffElement(diffElements, diffIndex).isNewLine()) {
+            diffIndex++;
+        }
+    }
+
+    /*
+     * Removes what separates a comment that has just been removed from its node: the spaces, and the end of line when the
+     * comment ended its line. The spaces in front of the comment are kept for the element that takes the place of the
+     * node.
+     */
+    private void removeSpacesBetweenCommentAndNode() {
+        removeSpaces();
+        if (cursor.currentIs(TextElement::isNewline)) {
+            remove();
+            removeSpaces();
+        }
+    }
+
+    /*
+     * Removes the spaces and tabs that follow the cursor.
+     */
+    private void removeSpaces() {
+        while (cursor.currentIs(TextElement::isSpaceOrTab)) {
+            remove();
         }
     }
 
@@ -721,9 +760,10 @@ public class Difference {
      */
     private void applyKeptDiffElement(
             Kept kept, TextElement originalElement, boolean originalElementIsChild, boolean originalElementIsToken) {
-        if ((kept.isNewLine() || kept.isIndent()) && isFollowedByAddedNode() && isCommentOfNextNodeOfTheLine()) {
-            // The comment stays with its node, so the added node is written before it: "{ /* c */ a(); }" becomes
-            // "{ added(); /* c */ a(); }"
+        if ((kept.isNewLine() || kept.isIndent()) && isCommentOfNextNodeOfTheLine()) {
+            // The line break of the model is not in the source code, where the comment and its node share the line. The
+            // comment stays with its node: a node added in "{ /* c */ a(); }" is written before the comment, which is
+            // removed when its node is removed
             diffIndex++;
         } else if (kept.isNewLine() && originalElement.isComment() && startsLine()) {
             // The end of line of the model is not in the source code: it must not be searched after the comment
