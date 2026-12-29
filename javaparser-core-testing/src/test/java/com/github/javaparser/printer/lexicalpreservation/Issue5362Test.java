@@ -123,14 +123,15 @@ class Issue5362Test extends AbstractLexicalPreservingTest {
         assertSource("@A T extends Foo", first(TypeParameter.class));
     }
 
+    // The annotations and the modifiers belong to the pattern (JLS 9.7.4 and 14.30.1), not to its type
     @Test
-    void rangeOfTheTypeOfAPatternAfterAModifier() {
+    void rangeOfTheTypeOfAPatternLeavesOutAnAnnotation() {
         considerExpression("obj instanceof final @A String s");
 
-        assertSource("@A String", classType("String"));
+        assertSource("String", classType("String"));
+        assertSource("final @A String s", first(TypePatternExpr.class));
     }
 
-    // The modifier belongs to the pattern (JLS 14.30.1), the range of the type cannot cover it
     @Test
     void rangeOfTheTypeOfAPatternLeavesOutAModifier() {
         considerExpression("obj instanceof @A final String s");
@@ -338,7 +339,7 @@ class Issue5362Test extends AbstractLexicalPreservingTest {
 
         first(TypePatternExpr.class).setType(new ClassOrInterfaceType(null, "Integer"));
 
-        assertPrinted("obj instanceof Integer s");
+        assertPrinted("obj instanceof @A Integer s");
     }
 
     @Test
@@ -347,7 +348,7 @@ class Issue5362Test extends AbstractLexicalPreservingTest {
 
         first(TypePatternExpr.class).setModifiers(Modifier.Keyword.FINAL);
 
-        assertPrinted("obj instanceof final @A String s");
+        assertPrinted("obj instanceof @A final String s");
     }
 
     @Test

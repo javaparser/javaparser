@@ -24,6 +24,7 @@ import static com.github.javaparser.utils.Utils.assertNotNull;
 
 import com.github.javaparser.TokenRange;
 import com.github.javaparser.ast.*;
+import com.github.javaparser.ast.nodeTypes.NodeWithAnnotations;
 import com.github.javaparser.ast.nodeTypes.NodeWithSimpleName;
 import com.github.javaparser.ast.nodeTypes.modifiers.NodeWithFinalModifier;
 import com.github.javaparser.ast.observer.ObservableProperty;
@@ -65,6 +66,11 @@ import java.util.function.Consumer;
  * <pre>{@code Pattern:
  *      Type Identifier}</pre>
  *
+ * <br>All annotations preceding the type will be set on this object, not on the type: they are modifiers of the variable
+ * declared by the pattern, like {@code final}
+ * (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.30.1">JLS 14.30.1</a>,
+ * <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.7.4">JLS 9.7.4</a>).
+ *
  * @author Roger Howell
  *
  * @see com.github.javaparser.ast.expr.InstanceOfExpr
@@ -72,28 +78,49 @@ import java.util.function.Consumer;
  * @see <a href="https://docs.oracle.com/javase/specs/jls/se11/html/jls-15.html#jls-15.20">https://docs.oracle.com/javase/specs/jls/se11/html/jls-15.html#jls-15.20</a>
  */
 public class TypePatternExpr extends PatternExpr
-        implements NodeWithSimpleName<TypePatternExpr>, NodeWithFinalModifier<TypePatternExpr> {
+        implements NodeWithSimpleName<TypePatternExpr>,
+                NodeWithFinalModifier<TypePatternExpr>,
+                NodeWithAnnotations<TypePatternExpr> {
 
     private NodeList<Modifier> modifiers;
+
+    private NodeList<AnnotationExpr> annotations;
 
     private SimpleName name;
 
     public TypePatternExpr() {
-        this(null, new NodeList<>(), new ClassOrInterfaceType(), new SimpleName());
+        this(null, new NodeList<>(), new NodeList<>(), new ClassOrInterfaceType(), new SimpleName());
+    }
+
+    /**
+     * Creates a type pattern without annotations.
+     */
+    public TypePatternExpr(final NodeList<Modifier> modifiers, final Type type, SimpleName name) {
+        this(null, modifiers, new NodeList<>(), type, name);
     }
 
     @AllFieldsConstructor
-    public TypePatternExpr(final NodeList<Modifier> modifiers, final Type type, SimpleName name) {
-        this(null, modifiers, type, name);
+    public TypePatternExpr(
+            final NodeList<Modifier> modifiers,
+            final NodeList<AnnotationExpr> annotations,
+            final Type type,
+            SimpleName name) {
+        this(null, modifiers, annotations, type, name);
     }
 
     /**
      * This constructor is used by the parser and is considered private.
      */
     @Generated("com.github.javaparser.generator.core.node.MainConstructorGenerator")
-    public TypePatternExpr(TokenRange tokenRange, NodeList<Modifier> modifiers, Type type, SimpleName name) {
+    public TypePatternExpr(
+            TokenRange tokenRange,
+            NodeList<Modifier> modifiers,
+            NodeList<AnnotationExpr> annotations,
+            Type type,
+            SimpleName name) {
         super(tokenRange, type);
         setModifiers(modifiers);
+        setAnnotations(annotations);
         setName(name);
         customInitialization();
     }
@@ -133,6 +160,12 @@ public class TypePatternExpr extends PatternExpr
     public boolean replace(Node node, Node replacementNode) {
         if (node == null) {
             return false;
+        }
+        for (int i = 0; i < annotations.size(); i++) {
+            if (annotations.get(i) == node) {
+                annotations.set(i, (AnnotationExpr) replacementNode);
+                return true;
+            }
         }
         for (int i = 0; i < modifiers.size(); i++) {
             if (modifiers.get(i) == node) {
@@ -177,11 +210,35 @@ public class TypePatternExpr extends PatternExpr
         return this;
     }
 
+    @Generated("com.github.javaparser.generator.core.node.PropertyGenerator")
+    public NodeList<AnnotationExpr> getAnnotations() {
+        return annotations;
+    }
+
+    @Generated("com.github.javaparser.generator.core.node.PropertyGenerator")
+    public TypePatternExpr setAnnotations(final NodeList<AnnotationExpr> annotations) {
+        assertNotNull(annotations);
+        if (annotations == this.annotations) {
+            return this;
+        }
+        notifyPropertyChange(ObservableProperty.ANNOTATIONS, this.annotations, annotations);
+        if (this.annotations != null) this.annotations.setParentNode(null);
+        this.annotations = annotations;
+        setAsParentNodeOf(annotations);
+        return this;
+    }
+
     @Override
     @Generated("com.github.javaparser.generator.core.node.RemoveMethodGenerator")
     public boolean remove(Node node) {
         if (node == null) {
             return false;
+        }
+        for (int i = 0; i < annotations.size(); i++) {
+            if (annotations.get(i) == node) {
+                annotations.remove(i);
+                return true;
+            }
         }
         for (int i = 0; i < modifiers.size(); i++) {
             if (modifiers.get(i) == node) {

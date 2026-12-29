@@ -3493,9 +3493,10 @@ TypePatternExpr TypePatternExpression():
 }
 {
     modifier = Modifiers()
-    type = Type(modifier.annotations)
+    // The annotations are modifiers of the declared variable, like "final": they go to the pattern, not to its type
+    type = Type(emptyNodeList())
     name = SimpleName()
-    { return new TypePatternExpr(range(orIfInvalid(modifier.begin, type), token()), modifier.modifiers, type, name); }
+    { return new TypePatternExpr(range(orIfInvalid(modifier.begin, type), token()), modifier.modifiers, modifier.annotations, type, name); }
 }
 
 /**

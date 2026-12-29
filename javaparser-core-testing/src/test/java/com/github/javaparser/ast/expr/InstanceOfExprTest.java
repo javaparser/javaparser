@@ -53,29 +53,29 @@ import org.junit.jupiter.api.Test;
 class InstanceOfExprTest {
 
     @Test
-    void annotationsOnTheType_patternExpression() {
+    void annotationsOnThePattern_patternExpression() {
         InstanceOfExpr expr =
                 TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, "obj instanceof @A @DA String s");
 
-        assertThat(expr.getPattern().get().getType().getAnnotations())
+        assertThat(expr.getPattern().get().asTypePatternExpr().getAnnotations())
                 .containsExactly(new MarkerAnnotationExpr("A"), new MarkerAnnotationExpr("DA"));
     }
 
     @Test
-    void annotationsOnTheType_finalPatternExpression() {
+    void annotationsOnThePattern_finalPatternExpression() {
         InstanceOfExpr expr =
                 TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, "obj instanceof @A final @DA String s");
 
-        assertThat(expr.getPattern().get().getType().getAnnotations())
+        assertThat(expr.getPattern().get().asTypePatternExpr().getAnnotations())
                 .containsExactly(new MarkerAnnotationExpr("A"), new MarkerAnnotationExpr("DA"));
     }
 
     @Test
-    void annotationsOnTheType_finalPatternExpression_prettyPrinter() {
+    void annotationsOnThePattern_finalPatternExpression_prettyPrinter() {
         InstanceOfExpr expr =
                 TestParser.parseExpression(LanguageLevel.JAVA_14_PREVIEW, "obj instanceof @A final @DA String s");
 
-        assertEquals("obj instanceof final @A @DA String s", expr.toString());
+        assertEquals("obj instanceof @A @DA final String s", expr.toString());
     }
 
     @Test

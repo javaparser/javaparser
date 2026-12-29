@@ -778,6 +778,7 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
 
     @Override
     public void visit(final TypePatternExpr n, final Void arg) {
+        printAnnotations(n.getAnnotations(), false, arg);
         printModifiers(n.getModifiers());
         n.getType().accept(this, arg);
         printer.print(" ");

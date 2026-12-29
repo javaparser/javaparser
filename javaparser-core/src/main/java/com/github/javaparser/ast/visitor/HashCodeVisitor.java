@@ -698,7 +698,8 @@ public class HashCodeVisitor implements GenericVisitor<Integer, Void> {
 
     @Override
     public Integer visit(final TypePatternExpr n, final Void arg) {
-        return (n.getModifiers().accept(this, arg)) * 31
+        return (n.getAnnotations().accept(this, arg)) * 31
+                + (n.getModifiers().accept(this, arg)) * 31
                 + (n.getName().accept(this, arg)) * 31
                 + (n.getType().accept(this, arg)) * 31
                 + (n.getComment().isPresent() ? n.getComment().get().accept(this, arg) : 0);
