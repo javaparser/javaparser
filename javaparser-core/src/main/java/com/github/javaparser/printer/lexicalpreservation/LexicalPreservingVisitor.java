@@ -21,6 +21,7 @@ package com.github.javaparser.printer.lexicalpreservation;
 
 import static com.github.javaparser.GeneratedJavaParserConstants.MINUS;
 import static com.github.javaparser.GeneratedJavaParserConstants.PLUS;
+import static com.github.javaparser.GeneratedJavaParserConstants.SLASH;
 
 import java.io.StringWriter;
 
@@ -45,9 +46,10 @@ public class LexicalPreservingVisitor {
     public void visit(TokenTextElement token) {
         String text = token.getText();
         if (previous != null
-                && ((previous.isToken(PLUS) && text.startsWith("+"))
-                        || (previous.isToken(MINUS) && text.startsWith("-")))) {
-            // Preserve token boundaries introduced by AST edits, not individual characters.
+                && (previous.isToken(PLUS) || previous.isToken(MINUS) || previous.isToken(SLASH))
+                && text.startsWith(previous.getText())) {
+            // An AST edit can put side by side two tokens that would be read as another one:
+            // "+" "+" as "++", "-" "-" as "--", "/" "/* c */" as the line comment "//* c */"
             writer.append(' ');
         }
         writer.append(text);
