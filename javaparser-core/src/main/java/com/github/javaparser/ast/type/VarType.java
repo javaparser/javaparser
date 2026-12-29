@@ -36,12 +36,16 @@ import com.github.javaparser.ast.visitor.VoidVisitor;
 import com.github.javaparser.metamodel.JavaParserMetaModel;
 import com.github.javaparser.metamodel.VarTypeMetaModel;
 import com.github.javaparser.resolution.Context;
+import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -55,6 +59,10 @@ import java.util.function.Consumer;
 public class VarType extends Type {
 
     private static final String JAVA_LANG_OBJECT = Object.class.getCanonicalName();
+
+    // The `var` whose types are being inferred by the current thread
+    private static final ThreadLocal<Set<VarType>> BEING_INFERRED =
+            ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
 
     @AllFieldsConstructor
     public VarType() {
@@ -135,6 +143,23 @@ public class VarType extends Type {
 
     @Override
     public ResolvedType convertToUsage(Context context) {
+        Set<VarType> beingInferred = BEING_INFERRED.get();
+        if (!beingInferred.add(this)) {
+            // e.g. `var a = a;`, which is an error (JLS 14.4.1), but can be met while the code is being edited
+            throw new UnsolvedSymbolException("Cannot infer the type of a `var` whose initializer refers to itself: "
+                    + getParentNode().map(Node::toString).orElse(""));
+        }
+        try {
+            return inferType(context);
+        } finally {
+            beingInferred.remove(this);
+            if (beingInferred.isEmpty()) {
+                BEING_INFERRED.remove();
+            }
+        }
+    }
+
+    private ResolvedType inferType(Context context) {
         Node parent = getParentNode().get();
         if (!(parent instanceof VariableDeclarator)) {
             throw new IllegalStateException("Trying to resolve a `var` which is not in a variable declaration.");
