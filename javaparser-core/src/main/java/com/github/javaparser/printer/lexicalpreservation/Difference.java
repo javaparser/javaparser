@@ -21,6 +21,8 @@
 package com.github.javaparser.printer.lexicalpreservation;
 
 import static com.github.javaparser.GeneratedJavaParserConstants.LBRACE;
+import static com.github.javaparser.GeneratedJavaParserConstants.LPAREN;
+import static com.github.javaparser.GeneratedJavaParserConstants.LT;
 import static com.github.javaparser.GeneratedJavaParserConstants.RBRACE;
 import static com.github.javaparser.GeneratedJavaParserConstants.SPACE;
 
@@ -104,11 +106,11 @@ public class Difference {
     }
 
     /*
-     * Returns true if there are only spaces or tabs between a left brace and the cursor.
+     * Returns true if there are only spaces or tabs between a token of one of the given kinds and the cursor.
      */
-    private boolean isAfterLBrace() {
+    private boolean isAfterToken(int... tokenKinds) {
         return cursor.findPrevious(element -> !element.isSpaceOrTab())
-                .filter(element -> element.isToken(LBRACE))
+                .filter(element -> Arrays.stream(tokenKinds).anyMatch(element::isToken))
                 .isPresent();
     }
 
@@ -287,6 +289,7 @@ public class Difference {
         boolean isLeftOverElement = false;
         if (diffIndex >= diffElements.size() && !cursor.isAtEnd()) {
             TextElement originalElement = cursor.current();
+            // The text that follows the last difference is kept as is: for example a comment at the end of a block
             if (originalElement.isWhiteSpaceOrComment()) {
                 cursor.moveForward();
             } else {
@@ -553,7 +556,7 @@ public class Difference {
             }
             diffIndex++;
         } else if (removed.isChild() && isCommentOf(removed.getChild(), originalElement)) {
-            // removing the comment first
+            // The comment is written before its node: it is removed first, and the node is removed at the next step
             remove();
             removeEndOfCommentLine();
             if (isRemovingIndentationActivable(removedGroup)) {
@@ -667,13 +670,16 @@ public class Difference {
     /*
      * Removes the end of line that follows a comment that has just been removed, otherwise an empty line is left. When
      * another element replaces the commented one, the spaces in front of the commented one are removed too, because the
-     * spaces in front of the comment are kept for the new element.
+     * spaces in front of the comment are kept for the new element. It is the same for the first element of a list, because
+     * the spaces after the opening bracket are kept.
      */
     private void removeEndOfCommentLine() {
+        // The comment ended its line, so this end of line is removed with it
         if (cursor.currentIs(TextElement::isNewline)) {
             remove();
         }
-        while (isReplaced(diffIndex) && cursor.currentIs(TextElement::isSpaceOrTab)) {
+        // The space that separated the comment from its node: "(/* c */ a, b)" becomes "(b)", and not "( b)"
+        while ((isReplaced(diffIndex) || isAfterToken(LPAREN, LT)) && cursor.currentIs(TextElement::isSpaceOrTab)) {
             remove();
         }
     }
@@ -761,6 +767,7 @@ public class Difference {
             // The end of line of the model is not in the source code: it must not be searched after the comment
             diffIndex++;
         } else if (originalElement.isComment()) {
+            // The model does not describe the comments: this one is kept, and the kept element is searched after it
             cursor.moveForward();
         } else if (kept.isChild() && kept.getChild() instanceof Comment) {
             diffIndex++;
@@ -986,6 +993,13 @@ public class Difference {
             return;
         }
         TextElement addedTextElement = added.toTextElement();
+        // The first element of a list whose brackets are in the source code. An element that replaces a removed one is
+        // not concerned: it takes the place of the removed one, with its spaces
+        boolean followsKeptElement =
+                diffIndex > 0 && diffElements.get(diffIndex - 1).isKept();
+        if (added.isChild() && followsKeptElement && isAfterToken(LPAREN, LT) && !isFollowedByNode()) {
+            addSpaceInEmptyList();
+        }
         if (addedTextElement.isNewline() && isOnSharedLine()) {
             // The layout of the source code wins over the one of the model: "package foo; class A {}" becomes
             // "package foo; import a.B; class A {}", without the line breaks that the model writes after an import
@@ -1011,7 +1025,7 @@ public class Difference {
                     insert(e);
                 }
             }
-        } else if (isAfterLBrace() && !isOnSharedLine() && !isAReplacement(diffIndex)) {
+        } else if (isAfterToken(LBRACE) && !isOnSharedLine() && !isAReplacement(diffIndex)) {
             // The block is empty, or its brace is added by this difference: it is opened on several lines
             if (addedTextElement.isNewline()) {
                 used = true;
@@ -1108,6 +1122,23 @@ public class Difference {
             }
         }
         diffIndex++;
+    }
+
+    /*
+     * Writes the space needed next to the first element of an empty list. The cursor is then where the element is written.
+     *   "( )" becomes "( x )": the space of the source code is written on both sides
+     *   "(// c" becomes "(x // c": the comment is separated from the element
+     */
+    private void addSpaceInEmptyList() {
+        if (cursor.currentIs(TextElement::isComment)) {
+            // The element is written before the comment and this space
+            insert(new TokenTextElement(SPACE, " "));
+            cursor.moveBack();
+        } else if (cursor.currentIs(TextElement::isSpaceOrTab) && !isFollowedByComment()) {
+            // The element is written between this space and the one of the source code. No space is added in front of a
+            // comment, as in "( /* c */)": the space of the source code already separates it from the element
+            insert(new TokenTextElement(SPACE, " "));
+        }
     }
 
     /*
