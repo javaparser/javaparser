@@ -23,6 +23,7 @@ package com.github.javaparser.printer.lexicalpreservation;
 import static com.github.javaparser.GeneratedJavaParserConstants.*;
 import static com.github.javaparser.TokenTypes.eolTokenKind;
 
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.utils.LineSeparator;
 import java.util.*;
@@ -110,6 +111,40 @@ class CommentWriter {
             removeAllExtraCharacters(nodeText.getElements(), index);
         } else {
             removeAllExtraCharactersStartingFrom(nodeText.getElements().listIterator(index));
+        }
+    }
+
+    /*
+     * Removes a comment, and the spaces in front of it, when it is written on the rest of the line that starts at the
+     * given index of the text of the container: for example after the comma in "B, // b", when B has just been removed.
+     * Unlike remove, it keeps the end of line, which still ends the line of the removed node.
+     *
+     * When this text ends before the line, the line continues in the text of the parent of the container: for example,
+     * the comment of the last statement of a switch entry is in the text of the switch.
+     */
+    static void removeFromRestOfLine(NodeText containerText, int startIndex, Comment comment, Node container) {
+        List<TextElement> elements = containerText.getElements();
+        int index = startIndex;
+        while (index < elements.size() && !elements.get(index).isNewline()) {
+            if (elements.get(index).isNode(comment)) {
+                containerText.removeElement(index);
+                // The spaces before the start index are not the ones of the comment: they may indent the line
+                while (index > startIndex && elements.get(index - 1).isSpaceOrTab()) {
+                    containerText.removeElement(--index);
+                }
+                return;
+            }
+            index++;
+        }
+        Node parent = container.getParentNode().orElse(null);
+        NodeText parentText = container.getParentNode().flatMap(NodeText::of).orElse(null);
+        // The end of line is in this text, or there is no other text where the line could continue
+        if (index < elements.size() || parentText == null) {
+            return;
+        }
+        int containerIndex = parentText.tryToFindChild(container);
+        if (containerIndex != NodeText.NOT_FOUND) {
+            removeFromRestOfLine(parentText, containerIndex + 1, comment, parent);
         }
     }
 

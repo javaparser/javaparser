@@ -505,7 +505,10 @@ public class Difference {
                 indentationTokens = NodeTextProvider.findIndentation(startingNodeForFindingIndentation);
             }
             remove();
-            removeCommentAtTheEndOfTheLine(removed.getChild());
+            // The comment of the removed node may be written further on the line: "B, // b"
+            removed.getChild()
+                    .getComment()
+                    .ifPresent(comment -> CommentWriter.removeFromRestOfLine(nodeText, cursor.index(), comment, node));
             // When we don't try to remove a complete line
             // and removing the element is not the first action of a replacement (removal followed by addition)
             // (in the latter case we keep the indentation)
@@ -624,47 +627,6 @@ public class Difference {
             throw new UnsupportedOperationException("removed " + removed.getElement() + " vs " + originalElement);
         }
         cleanTheLineOfLeftOverSpace(removedGroup, removed);
-    }
-
-    /*
-     * Removes the comment of a node that has just been removed, and the spaces in front of it, when the comment is written
-     * further on the same line: for example after the comma in "B, // b".
-     */
-    private void removeCommentAtTheEndOfTheLine(Node removedNode) {
-        removeCommentAtTheEndOfTheLine(removedNode, node, nodeText, cursor.index());
-    }
-
-    /*
-     * Removes the comment of the removed node from the rest of the line that starts at the given index of the text of the
-     * container. When this text ends before the line, the line continues in the text of the parent of the container: for
-     * example, the comment of the last statement of a switch entry is in the text of the switch.
-     */
-    private void removeCommentAtTheEndOfTheLine(
-            Node removedNode, Node container, NodeText containerText, int startIndex) {
-        List<TextElement> elements = containerText.getElements();
-        int index = startIndex;
-        while (index < elements.size() && !elements.get(index).isNewline()) {
-            TextElement element = elements.get(index);
-            if (isCommentOf(removedNode, element)) {
-                containerText.removeElement(index);
-                // The spaces between the node and its comment are removed too
-                while (index > startIndex && elements.get(index - 1).isSpaceOrTab()) {
-                    containerText.removeElement(--index);
-                }
-                return;
-            }
-            index++;
-        }
-        Node parent = container.getParentNode().orElse(null);
-        NodeText parentText = container.getParentNode().flatMap(NodeText::of).orElse(null);
-        // The end of line is in this text, or there is no other text where the line could continue
-        if (index < elements.size() || parentText == null) {
-            return;
-        }
-        int containerIndex = parentText.tryToFindChild(container);
-        if (containerIndex != NodeText.NOT_FOUND) {
-            removeCommentAtTheEndOfTheLine(removedNode, parent, parentText, containerIndex + 1);
-        }
     }
 
     /*
