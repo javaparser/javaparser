@@ -183,6 +183,42 @@ class CompilationUnitBuildersTest {
     }
 
     @Test
+    void staticAndNormalAsteriskImportsDoNotConflict() {
+        cu.addImport("com.example.Outer.Inner", false, false);
+        cu.addImport("com.example.Outer", true, true);
+        assertEquals(2, cu.getImports().size());
+        assertEquals("import com.example.Outer.Inner;" + LineSeparator.SYSTEM, cu.getImport(0).toString());
+        assertEquals("import static com.example.Outer.*;" + LineSeparator.SYSTEM, cu.getImport(1).toString());
+
+        // Non-static import is not shadowed by static wildcard import
+        cu.addImport("com.example.Outer.AnotherInner", false, false);
+        assertEquals(3, cu.getImports().size());
+
+        // Non-static wildcard import does not remove static wildcard import
+        cu.addImport("com.example.Outer", false, true);
+        assertEquals(2, cu.getImports().size());
+        assertEquals("import static com.example.Outer.*;" + LineSeparator.SYSTEM, cu.getImport(0).toString());
+        assertEquals("import com.example.Outer.*;" + LineSeparator.SYSTEM, cu.getImport(1).toString());
+    }
+
+    @Test
+    void moduleImportDoesNotFailWithAsteriskImports() {
+        ImportDeclaration singleSegmentModule = new ImportDeclaration("mymodule", false, false, true);
+        cu.addImport(singleSegmentModule);
+        assertEquals(1, cu.getImports().size());
+
+        // Adding an asterisk import must not fail with NoSuchElementException or remove the module import
+        cu.addImport("com.example", false, true);
+        assertEquals(2, cu.getImports().size());
+        assertEquals(singleSegmentModule, cu.getImport(0));
+
+        // Adding a module import when an asterisk import exists must not be suppressed
+        ImportDeclaration qualifiedModule = new ImportDeclaration("com.example.mod", false, false, true);
+        cu.addImport(qualifiedModule);
+        assertEquals(3, cu.getImports().size());
+    }
+
+    @Test
     void typesInTheJavaLangPackageDoNotNeedExplicitImports() {
         cu.addImport(String.class);
         assertEquals(0, cu.getImports().size());
