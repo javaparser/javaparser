@@ -1040,6 +1040,8 @@ public class ConcreteSyntaxModel {
                                 list(ObservableProperty.ANNOTATIONS),
                                 string(GeneratedJavaParserConstants.LBRACKET),
                                 string(GeneratedJavaParserConstants.RBRACKET)))));
+        // The brackets depend on the presence of the type arguments, not on their number: an empty list is a diamond,
+        // while a raw type has no list
         concreteSyntaxModelByClass.put(
                 ClassOrInterfaceType.class,
                 sequence(
@@ -1049,12 +1051,12 @@ public class ConcreteSyntaxModel {
                         list(ANNOTATIONS, space(), none(), space()),
                         child(NAME),
                         conditional(
-                                ObservableProperty.USING_DIAMOND_OPERATOR,
-                                FLAG,
+                                ObservableProperty.TYPE_ARGUMENTS,
+                                IS_PRESENT,
                                 sequence(
-                                        string(GeneratedJavaParserConstants.LT),
-                                        string(GeneratedJavaParserConstants.GT)),
-                                typeArguments())));
+                                        token(GeneratedJavaParserConstants.LT),
+                                        list(ObservableProperty.TYPE_ARGUMENTS, sequence(comma(), space())),
+                                        token(GeneratedJavaParserConstants.GT)))));
         concreteSyntaxModelByClass.put(
                 IntersectionType.class,
                 sequence(
