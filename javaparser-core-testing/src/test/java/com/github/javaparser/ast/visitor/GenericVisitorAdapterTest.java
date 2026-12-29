@@ -2481,6 +2481,7 @@ public class GenericVisitorAdapterTest {
         TypePatternExpr node = mock(TypePatternExpr.class);
 
         // When
+        Mockito.when(node.getAnnotations()).thenReturn(mock(NodeList.class));
         Mockito.when(node.getModifiers()).thenReturn(mock(NodeList.class));
         Mockito.when(node.getName()).thenReturn(mock(SimpleName.class));
         Mockito.when(node.getType()).thenReturn(mock(ReferenceType.class));
@@ -2494,6 +2495,7 @@ public class GenericVisitorAdapterTest {
 
         // Verify
         InOrder order = Mockito.inOrder(node);
+        order.verify(node).getAnnotations();
         order.verify(node).getModifiers();
         order.verify(node).getName();
         order.verify(node).getType();

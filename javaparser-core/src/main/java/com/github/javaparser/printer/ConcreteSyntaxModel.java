@@ -655,7 +655,11 @@ public class ConcreteSyntaxModel {
                 TextBlockLiteralExpr.class, sequence(comment(), textBlockToken(ObservableProperty.VALUE)));
         concreteSyntaxModelByClass.put(
                 TypePatternExpr.class,
-                sequence(modifiers(), child(ObservableProperty.TYPE), space(), child(ObservableProperty.NAME)));
+                sequence(
+                        mix(onlineAnnotations(), modifiers()),
+                        child(ObservableProperty.TYPE),
+                        space(),
+                        child(ObservableProperty.NAME)));
         concreteSyntaxModelByClass.put(
                 ThisExpr.class,
                 sequence(

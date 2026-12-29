@@ -394,6 +394,7 @@ public final class JavaParserMetaModel {
         thisExprMetaModel.getConstructorParameters().add(thisExprMetaModel.typeNamePropertyMetaModel);
         typeExprMetaModel.getConstructorParameters().add(typeExprMetaModel.typePropertyMetaModel);
         typePatternExprMetaModel.getConstructorParameters().add(typePatternExprMetaModel.modifiersPropertyMetaModel);
+        typePatternExprMetaModel.getConstructorParameters().add(typePatternExprMetaModel.annotationsPropertyMetaModel);
         typePatternExprMetaModel.getConstructorParameters().add(patternExprMetaModel.typePropertyMetaModel);
         typePatternExprMetaModel.getConstructorParameters().add(typePatternExprMetaModel.namePropertyMetaModel);
         unaryExprMetaModel.getConstructorParameters().add(unaryExprMetaModel.expressionPropertyMetaModel);
@@ -2141,6 +2142,18 @@ public final class JavaParserMetaModel {
                 false,
                 false);
         typeExprMetaModel.getDeclaredPropertyMetaModels().add(typeExprMetaModel.typePropertyMetaModel);
+        typePatternExprMetaModel.annotationsPropertyMetaModel = new PropertyMetaModel(
+                typePatternExprMetaModel,
+                "annotations",
+                com.github.javaparser.ast.expr.AnnotationExpr.class,
+                Optional.of(annotationExprMetaModel),
+                false,
+                false,
+                true,
+                false);
+        typePatternExprMetaModel
+                .getDeclaredPropertyMetaModels()
+                .add(typePatternExprMetaModel.annotationsPropertyMetaModel);
         typePatternExprMetaModel.modifiersPropertyMetaModel = new PropertyMetaModel(
                 typePatternExprMetaModel,
                 "modifiers",

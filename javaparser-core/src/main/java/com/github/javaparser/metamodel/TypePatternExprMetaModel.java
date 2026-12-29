@@ -47,6 +47,8 @@ public class TypePatternExprMetaModel extends PatternExprMetaModel {
                 false);
     }
 
+    public PropertyMetaModel annotationsPropertyMetaModel;
+
     public PropertyMetaModel modifiersPropertyMetaModel;
 
     public PropertyMetaModel namePropertyMetaModel;

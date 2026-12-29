@@ -1048,6 +1048,7 @@ public class EqualsVisitor implements GenericVisitor<Boolean, Visitable> {
     @Override
     public Boolean visit(final TypePatternExpr n, final Visitable arg) {
         final TypePatternExpr n2 = (TypePatternExpr) arg;
+        if (!nodesEquals(n.getAnnotations(), n2.getAnnotations())) return false;
         if (!nodesEquals(n.getModifiers(), n2.getModifiers())) return false;
         if (!nodeEquals(n.getName(), n2.getName())) return false;
         if (!nodeEquals(n.getType(), n2.getType())) return false;
