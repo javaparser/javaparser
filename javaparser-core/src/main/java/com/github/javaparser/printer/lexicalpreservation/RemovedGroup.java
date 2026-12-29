@@ -29,8 +29,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 /**
  * This class represents a group of {@link Removed} elements.
@@ -45,65 +43,24 @@ import java.util.stream.IntStream;
  */
 final class RemovedGroup implements Iterable<Removed> {
 
-    private final Integer firstElementIndex;
-
     private final List<Removed> removedList;
 
-    private boolean isProcessed = false;
-
-    private RemovedGroup(Integer firstElementIndex, List<Removed> removedList) {
-        if (firstElementIndex == null) {
-            throw new IllegalArgumentException("firstElementIndex should not be null");
-        }
+    private RemovedGroup(List<Removed> removedList) {
         if (removedList == null || removedList.isEmpty()) {
             throw new IllegalArgumentException("removedList should not be null or empty");
         }
-        this.firstElementIndex = firstElementIndex;
         this.removedList = removedList;
     }
 
     /**
      * Factory method to create a RemovedGroup which consists of consecutive Removed elements
      *
-     * @param firstElementIndex the difference index at which the RemovedGroup starts
      * @param removedList list of the consecutive Removed elements
      * @return a RemovedGroup object
-     * @throws IllegalArgumentException if the firstElementIndex is null or the removedList is empty or null
+     * @throws IllegalArgumentException if the removedList is empty or null
      */
-    public static RemovedGroup of(Integer firstElementIndex, List<Removed> removedList) {
-        return new RemovedGroup(firstElementIndex, removedList);
-    }
-
-    /**
-     * Marks the RemovedGroup as processed which indicates that it should not be processed again
-     */
-    final void processed() {
-        isProcessed = true;
-    }
-
-    /**
-     * Returns whether the RemovedGroup was already processed and should not be processed again
-     *
-     * @return wheter the RemovedGroup was already processed
-     */
-    final boolean isProcessed() {
-        return isProcessed;
-    }
-
-    private List<Integer> getIndicesBeingRemoved() {
-        return IntStream.range(firstElementIndex, firstElementIndex + removedList.size())
-                .boxed()
-                .collect(Collectors.toList());
-    }
-
-    /**
-     * Returns the difference index of the last element being removed with this RemovedGroup
-     *
-     * @return the last difference incex of this RemovedGroup
-     */
-    final Integer getLastElementIndex() {
-        List<Integer> indicesBeingRemoved = getIndicesBeingRemoved();
-        return indicesBeingRemoved.get(indicesBeingRemoved.size() - 1);
+    public static RemovedGroup of(List<Removed> removedList) {
+        return new RemovedGroup(removedList);
     }
 
     /**
@@ -125,10 +82,12 @@ final class RemovedGroup implements Iterable<Removed> {
     }
 
     /**
-     * Returns true if the specified element is the last element of this RemovedGroup
+     * Returns true if the model writes only line breaks and indentations around the removed node, as for a statement or a
+     * member. A node followed by a separator, like an argument, is not concerned.
      */
-    final boolean isLastElement(Removed element) {
-        return getLastElement().equals(element);
+    final boolean isSeparatedByLineBreaks() {
+        return removedList.stream().anyMatch(Removed::isNewLine)
+                && removedList.stream().allMatch(element -> element.isNewLine() || !element.isToken());
     }
 
     /**
@@ -167,8 +126,7 @@ final class RemovedGroup implements Iterable<Removed> {
             LexicalDifferenceCalculator.CsmChild csmChild =
                     (LexicalDifferenceCalculator.CsmChild) startElement.getElement();
             Node child = csmChild.getChild();
-            Optional<TokenRange> tokenRange =
-                    child.getTokenRange().map(range -> withCommentOnTheSameLine(child, range));
+            Optional<TokenRange> tokenRange = child.getTokenRange();
             if (tokenRange.isPresent()) {
                 hasOnlyWhitespace = hasOnlyWhitespaceFunction.apply(tokenRange.get());
             } else {
@@ -186,22 +144,6 @@ final class RemovedGroup implements Iterable<Removed> {
         return hasOnlyWhitespace;
     }
 
-    /*
-     * Extends the tokens of the node to its comment when the comment is written in front of it on the same line: the
-     * comment is removed with the node, so it is not something else left on the line.
-     */
-    private static TokenRange withCommentOnTheSameLine(Node node, TokenRange tokenRange) {
-        return node.getComment()
-                .filter(comment -> comment.hasRange() && node.hasRange())
-                .filter(comment ->
-                        comment.getEnd().get().isBefore(node.getBegin().get())
-                                && comment.getEnd().get().line
-                                        == node.getBegin().get().line)
-                .flatMap(Node::getTokenRange)
-                .map(commentRange -> tokenRange.withBegin(commentRange.getBegin()))
-                .orElse(tokenRange);
-    }
-
     private boolean hasOnlyWhiteSpaceForTokenFunction(
             JavaToken token, Function<JavaToken, Optional<JavaToken>> tokenFunction) {
         Optional<JavaToken> tokenResult = tokenFunction.apply(token);
@@ -215,57 +157,6 @@ final class RemovedGroup implements Iterable<Removed> {
             return false;
         }
         return true;
-    }
-
-    /**
-     * Returns the indentation in front of this RemovedGroup if possible.
-     * Sometimes the first deleted element may be a line break because the <code>ConcreteSyntaxModel</code> generates a line break before the members (for example FieldDeclaration).
-     * In this case a remove operation on the member will generate the deletion of the first line break.
-     * It is therefore necessary to avoid taking this element into account so we're looking for the first element that isn't a line break..
-     * For example
-     * class Foo {
-     *     int x;
-     * }
-     * If there is something else than whitespace in front this element, Optional.empty() is returned.
-     *
-     * @return the indentation in front of this RemovedGroup or Optional.empty()
-     */
-    final Optional<Integer> getIndentation() {
-        Removed firstElement = null;
-        int indentation = 0;
-        // search for the first element which is not a new line
-        Iterator it = iterator();
-        while (it.hasNext()) {
-            firstElement = (Removed) it.next();
-            if (firstElement.isNewLine()) continue;
-            break;
-        }
-        if (firstElement.isChild()) {
-            LexicalDifferenceCalculator.CsmChild csmChild =
-                    (LexicalDifferenceCalculator.CsmChild) firstElement.getElement();
-            Node child = csmChild.getChild();
-            Optional<TokenRange> tokenRange = child.getTokenRange();
-            if (tokenRange.isPresent()) {
-                JavaToken begin = tokenRange.get().getBegin();
-                if (hasOnlyWhitespaceJavaTokenInFrontFunction.apply(begin)) {
-                    Optional<JavaToken> previousToken = begin.getPreviousToken();
-                    while (previousToken.isPresent()
-                            && (TokenTypes.isWhitespaceButNotEndOfLine(
-                                    previousToken.get().getKind()))) {
-                        indentation++;
-                        previousToken = previousToken.get().getPreviousToken();
-                    }
-                    if (previousToken.isPresent()) {
-                        if (TokenTypes.isEndOfLineToken(previousToken.get().getKind())) {
-                            return Optional.of(Integer.valueOf(indentation));
-                        }
-                        return Optional.empty();
-                    }
-                    return Optional.of(Integer.valueOf(indentation));
-                }
-            }
-        }
-        return Optional.empty();
     }
 
     @Override

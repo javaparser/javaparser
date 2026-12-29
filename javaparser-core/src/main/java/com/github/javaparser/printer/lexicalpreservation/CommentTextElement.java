@@ -59,6 +59,13 @@ class CommentTextElement extends TextElement {
         return node == comment;
     }
 
+    @Override
+    boolean isCommentWithin(Node node) {
+        return comment.getCommentedNode()
+                .filter(commented -> commented == node || commented.isDescendantOf(node))
+                .isPresent();
+    }
+
     /**
      * Returns the text of the comment, which contains its tokens.
      */

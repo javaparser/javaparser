@@ -75,7 +75,8 @@ class CommentTextElementTest extends AbstractLexicalPreservingTest {
     }
 
     /**
-     * The first variable is removed with its separator, and the comment of the last one is kept.
+     * The first variable is removed with its separator. Both comments are kept: the parser does not attach the first one to
+     * the removed variable, but leaves it in the field.
      */
     @Test
     void removeTheFirstVariableWhenBothHaveAComment() {
@@ -83,7 +84,7 @@ class CommentTextElementTest extends AbstractLexicalPreservingTest {
 
         field().getVariables().remove(0);
 
-        assertField("int /* b */ b;");
+        assertField("int /* a */ /* b */ b;");
     }
 
     /**
@@ -123,10 +124,10 @@ class CommentTextElementTest extends AbstractLexicalPreservingTest {
     }
 
     /**
-     * The removal of a comment that is no longer written does not remove its node.
+     * The comment of a node is still written after the removal of the previous node, and it can be removed.
      */
     @Test
-    void removeCommentRemovedWithThePreviousNode() {
+    void removeCommentKeptAfterTheRemovalOfThePreviousNode() {
         considerField("int a /* c */, b;");
         VariableDeclarator last = field().getVariable(1);
         field().getVariables().remove(0);
