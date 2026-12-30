@@ -158,9 +158,14 @@ public class LexicalPreservingPrinter {
             if (property == ObservableProperty.RANGE || property == ObservableProperty.COMMENTED_NODE) {
                 return;
             }
-            // The concrete syntax model does not describe the comments, so their tokens are replaced directly
+            // The concrete syntax model does not describe the comments, so they are written directly in the text.
+            // There is no difference to apply: the text may even be empty, once the only comment of a file is removed
             if (observedNode instanceof Comment && property == ObservableProperty.CONTENT) {
                 changeContent((Comment) observedNode, (String) newValue);
+                return;
+            }
+            if (property == ObservableProperty.COMMENT) {
+                changeComment(observedNode, (Comment) oldValue, (Comment) newValue);
                 return;
             }
             // Handle node replacements with TokenOwnerDetector, when the tokens of the observed node are not in a
@@ -183,9 +188,6 @@ public class LexicalPreservingPrinter {
                         return;
                     }
                 }
-            }
-            if (property == ObservableProperty.COMMENT) {
-                changeComment(observedNode, (Comment) oldValue, (Comment) newValue);
             }
             NodeText nodeText = NodeTextProvider.getOrCreateNodeText(observedNode);
             if (nodeText == null) {
