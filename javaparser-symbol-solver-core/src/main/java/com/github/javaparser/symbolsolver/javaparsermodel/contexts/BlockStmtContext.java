@@ -43,7 +43,7 @@ public class BlockStmtContext extends StatementContext<BlockStmt> {
 
     @Override
     public List<VariableDeclarator> localVariablesExposedToChild(Node child) {
-        int position = wrappedNode.getStatements().indexOf(child);
+        int position = StatementContext.indexOf(wrappedNode.getStatements(), child);
         if (position == -1) {
             throw new RuntimeException();
         }
@@ -77,7 +77,7 @@ public class BlockStmtContext extends StatementContext<BlockStmt> {
      */
     @Override
     public List<TypePatternExpr> typePatternExprsExposedToChild(Node child) {
-        int position = wrappedNode.getStatements().indexOf(child);
+        int position = StatementContext.indexOf(wrappedNode.getStatements(), child);
         if (position == -1) {
             throw new RuntimeException();
         }
