@@ -201,7 +201,6 @@ TOKEN_MGR_DECLS :
     private boolean storeTokens;
     private boolean yieldSupported = false;
     private ArrayDeque<Token> markdownCommentTokens = new ArrayDeque<Token>();
-    boolean expectMarkdownComment;
     boolean expectEndOfMarkdownLine;
 
     void reset() {
@@ -243,7 +242,6 @@ TOKEN_MGR_DECLS :
             MarkdownComment comment = createMarkdownCommentFromTokenList(markdownCommentTokens);
             markdownCommentTokens.clear();
 
-            expectMarkdownComment = true;
             expectEndOfMarkdownLine = false;
 
             commentsCollection.addComment(comment);
@@ -257,9 +255,6 @@ TOKEN_MGR_DECLS :
             token = token.specialToken;
         } while (token != null);
 
-        // A /// sequence only indicates the start of a markdown comment if it is only preceded by whitespace characters
-        // in the line. This variable is used to keep track of this.
-        expectMarkdownComment = true;
         // A newline token only indicates the end of the markdown comment if it is not preceded by a line comment (e.g.
         // the second of two consecutive newlines would end the comment). This variable keeps track of whether the next
         // newline should end the markdown comment (if currently processing one).
@@ -280,13 +275,11 @@ TOKEN_MGR_DECLS :
 
             // While processing the list of tokens, markdown comments are constructed from consecutive line comments
             // starting with ///. This is done using effectively a second state machine on top of the javacc. The core
-            // observation is that the start of a markdown comment line must be preceded by only whitespace. When
-            // the processing of the token stream starts, EXPECT_MARKDOWN_COMMENT = true since no non-whitespace tokens
-            // have been processed. Processing then proceeds as follows:
-            //  1. If a non-whitespace, non-line-comment token is read, then a markdown comment cannot start on that
-            //     line. Continue reading tokens until the newline while not expecting markdown comments.
-            //  2. If only whitespace tokens have been processed on a line, followed by a line comment starting with
-            //     ///, start processing a markdown comment.
+            // observation is that all the tokens of the list are whitespace or comments, except the last one, which is
+            // the token they precede. Processing then proceeds as follows:
+            //  1. If a line comment starting with /// is read, start processing a markdown comment.
+            //  2. If the last token of the list is processed, then the markdown comment is ended, even if this token is
+            //     the end of the file.
             //  3. While processing a markdown comment, add all whitespace tokens and line comments to the
             //     markdownCommentTokens. These will be used to construct the markdown comment later.
             //  4. If a newline is read while processing a markdown comment, then either the next line will continue
@@ -306,14 +299,11 @@ TOKEN_MGR_DECLS :
                     // create the comment now.
                     createMarkdownComment();
                 }
-                // A new line is started, so until a non-whitespace non-line-comment token is processed, expect a new
-                // markdown comment.
-                expectMarkdownComment = true;
-            } else if (expectMarkdownComment && isMarkdownCommentLineCandidate(token)) {
+            } else if (isMarkdownCommentLineCandidate(token)) {
                 // The next markdown line comment is processed, so add it to the buffer.
                 expectEndOfMarkdownLine = true;
                 markdownCommentTokens.add(token);
-            } else if (expectMarkdownComment && TokenTypes.isWhitespaceButNotEndOfLine(token.kind)) {
+            } else if (TokenTypes.isWhitespaceButNotEndOfLine(token.kind)) {
                 // Non-newline whitespace characters are always included in the token range for the markdown comment, so
                 // add them to the buffer
                 markdownCommentTokens.add(token);
@@ -324,13 +314,11 @@ TOKEN_MGR_DECLS :
                 createMarkdownComment();
                 Comment comment = createCommentFromToken(token);
                 commentsCollection.addComment(comment);
-            } else if (!TokenTypes.isWhitespace(token.kind)) {
-                // Any non-whitespace token ends the markdown comment. If the markdownCommentTokens buffer is empty or
-                // only contains whitespace, it is simply cleared.
-                expectMarkdownComment = false;
-                createMarkdownComment();
             }
         }
+        // The last token always ends the markdown comment. If the markdownCommentTokens buffer is empty or only contains
+        // whitespace, it is simply cleared.
+        createMarkdownComment();
     }
 }
 

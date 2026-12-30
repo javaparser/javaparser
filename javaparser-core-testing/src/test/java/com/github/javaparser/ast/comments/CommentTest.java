@@ -26,7 +26,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.github.javaparser.JavaParser;
 import com.github.javaparser.JavaParserAdapter;
+import com.github.javaparser.ParseResult;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.NodeList;
@@ -44,6 +46,7 @@ import com.github.javaparser.printer.configuration.Indentation;
 import com.github.javaparser.printer.configuration.Indentation.IndentType;
 import com.github.javaparser.printer.configuration.PrinterConfiguration;
 import com.github.javaparser.utils.LineSeparator;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -397,5 +400,69 @@ class CommentTest {
 
         String expectedContent = "\n   * This is a traditional javadoc comment\n   ";
         assertEquals(expectedContent, testMethod.getComment().get().getContent());
+    }
+
+    /**
+     * Parses the code, then another file with the same parser, and checks that the first file has one Markdown comment
+     * with this content and range, and that the second file has no comment.
+     */
+    private static void assertMarkdownCommentInItsFile(String code, String content, String range) {
+        JavaParser javaParser = new JavaParser();
+        ParseResult<CompilationUnit> first = javaParser.parse(code);
+        ParseResult<CompilationUnit> second = javaParser.parse("class B { }");
+
+        List<Comment> comments =
+                new ArrayList<>(first.getCommentsCollection().get().getComments());
+        assertEquals(1, comments.size());
+        assertInstanceOf(MarkdownComment.class, comments.get(0));
+        assertEquals(content, comments.get(0).getContent());
+        assertEquals(range, comments.get(0).getRange().get().toString());
+        assertEquals(0, second.getCommentsCollection().get().size());
+    }
+
+    // Issue 5440: a Markdown comment at the end of a file was lost, and added to the next parsed file
+    @Test
+    void markdownCommentAtEndOfFile() {
+        assertMarkdownCommentInItsFile("class A { }\n/// end", "/// end", "(line 2,col 1)-(line 2,col 7)");
+    }
+
+    @Test
+    void markdownCommentAndEndOfLineAtEndOfFile() {
+        assertMarkdownCommentInItsFile("class A { }\n/// end\n", "/// end", "(line 2,col 1)-(line 2,col 7)");
+    }
+
+    @Test
+    void markdownCommentAndSpacesAtEndOfFile() {
+        assertMarkdownCommentInItsFile("class A { }\n/// end\n  ", "/// end", "(line 2,col 1)-(line 2,col 7)");
+    }
+
+    @Test
+    void markdownCommentWithSeveralLinesAtEndOfFile() {
+        assertMarkdownCommentInItsFile("class A { }\n/// a\n/// b", "/// a\n/// b", "(line 2,col 1)-(line 3,col 5)");
+    }
+
+    @Test
+    void markdownCommentAloneInFile() {
+        assertMarkdownCommentInItsFile("/// only", "/// only", "(line 1,col 1)-(line 1,col 8)");
+    }
+
+    // The substitute character (Ctrl+Z) can end a file, and it is also a whitespace token
+    @Test
+    void markdownCommentBeforeSubstituteCharacter() {
+        assertMarkdownCommentInItsFile("class A { }\n/// end\n\u001A", "/// end", "(line 2,col 1)-(line 2,col 7)");
+    }
+
+    @Test
+    void markdownCommentAtEndOfFileThatCannotBeParsed() {
+        assertMarkdownCommentInItsFile("class A { int a = /// end", "/// end", "(line 1,col 19)-(line 1,col 25)");
+    }
+
+    @Test
+    void markdownCommentAtEndOfFileIsOrphanAndPrinted() {
+        CompilationUnit cu = parser.parse("class A { }\n/// end");
+
+        assertEquals(1, cu.getOrphanComments().size());
+        assertInstanceOf(MarkdownComment.class, cu.getOrphanComments().get(0));
+        assertEqualsStringIgnoringEol("class A {\n}\n/// end\n", cu.toString());
     }
 }
