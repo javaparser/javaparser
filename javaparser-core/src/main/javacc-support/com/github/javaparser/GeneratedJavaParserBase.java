@@ -209,6 +209,26 @@ abstract class GeneratedJavaParserBase {
         token().setKind(newKind);
     }
 
+    /*
+     * Merges the last matched tokens into a single token of the given kind. The lexer splits ">>" and ">>>" into several
+     * ">", which can close nested type arguments, but they are a single token in an expression (JLS 3.5).
+     */
+    void mergeTokens(int count, int kind) {
+        // The tokens that are not stored are not linked together
+        if (!storeTokens) {
+            return;
+        }
+        // The last token is the one that is kept: the tokens already read after it are linked to it
+        JavaToken merged = token();
+        for (int i = 1; i < count; i++) {
+            JavaToken previous = merged.getPreviousToken().get();
+            merged.setText(previous.getText() + merged.getText());
+            merged.setRange(previous.getRange().get().withEnd(merged.getRange().get().end));
+            previous.deleteToken();
+        }
+        merged.setKind(kind);
+    }
+
     /* Makes the parser keep a list of tokens */
     void setStoreTokens(boolean storeTokens) {
         this.storeTokens = storeTokens;

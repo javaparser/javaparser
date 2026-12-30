@@ -173,4 +173,63 @@ class JavaTokenTest {
     void booleanKindIsPrimitive() {
         assertTrue(JavaToken.Kind.BOOLEAN.isPrimitive());
     }
+
+    /**
+     * The signed right shift operator is a single token, linked to the tokens around it.
+     */
+    @Test
+    void signedRightShiftIsASingleToken() {
+        Iterator<JavaToken> iterator = expressionTokens("a>>b");
+
+        assertEquals("a", iterator.next().getText());
+        assertToken(">>", range(1, 2, 1, 3), RSIGNEDSHIFT, OPERATOR, iterator.next());
+        assertEquals("b", iterator.next().getText());
+    }
+
+    /**
+     * Same as the signed operator, with three characters.
+     */
+    @Test
+    void unsignedRightShiftIsASingleToken() {
+        Iterator<JavaToken> iterator = expressionTokens("a>>>b");
+
+        assertEquals("a", iterator.next().getText());
+        assertToken(">>>", range(1, 2, 1, 4), RUNSIGNEDSHIFT, OPERATOR, iterator.next());
+        assertEquals("b", iterator.next().getText());
+    }
+
+    /**
+     * In a type, the same characters close the type arguments: each one is a token (JLS 3.5).
+     */
+    @Test
+    void nestedTypeArgumentsAreClosedByOneTokenEach() {
+        Iterator<JavaToken> iterator = expressionTokens("(A<B<C>>)d");
+        for (int i = 0; i < 6; i++) {
+            iterator.next();
+        }
+
+        assertToken(">", range(1, 7, 1, 7), GT, OPERATOR, iterator.next());
+        assertToken(">", range(1, 8, 1, 8), GT, OPERATOR, iterator.next());
+    }
+
+    /**
+     * The tokens are not linked when they are not stored: there is nothing to merge.
+     */
+    @Test
+    void rightShiftIsParsedWithoutStoredTokens() {
+        ParserConfiguration configuration = new ParserConfiguration().setStoreTokens(false);
+
+        ParseResult<Expression> result =
+                new JavaParser(configuration).parse(ParseStart.EXPRESSION, provider("a >> b >>> c"));
+
+        assertEquals("a >> b >>> c", result.getResult().get().toString());
+    }
+
+    /*
+     * Parses an expression and returns its tokens.
+     */
+    private Iterator<JavaToken> expressionTokens(String code) {
+        ParseResult<Expression> result = new JavaParser().parse(ParseStart.EXPRESSION, provider(code));
+        return result.getResult().get().getTokenRange().get().iterator();
+    }
 }

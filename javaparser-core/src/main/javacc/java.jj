@@ -5509,7 +5509,7 @@ void RUNSIGNEDSHIFT():
     LOOKAHEAD({ getToken(1).kind == GT && getToken(1).realKind == RUNSIGNEDSHIFT} )
     ">"
     ">"
-    ">"
+    ">" { mergeTokens(3, RUNSIGNEDSHIFT); }
 }
 
 void RSIGNEDSHIFT():
@@ -5517,7 +5517,7 @@ void RSIGNEDSHIFT():
 {
     LOOKAHEAD({ getToken(1).kind == GT && getToken(1).realKind == RSIGNEDSHIFT} )
     ">"
-    ">"
+    ">" { mergeTokens(2, RSIGNEDSHIFT); }
 }
 
 
