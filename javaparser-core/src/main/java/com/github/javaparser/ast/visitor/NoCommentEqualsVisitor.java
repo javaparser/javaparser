@@ -40,7 +40,7 @@ public class NoCommentEqualsVisitor implements GenericVisitor<Boolean, Visitable
         return SINGLETON.nodeEquals(n, n2);
     }
 
-    private <N extends Node> boolean nodesEquals(NodeList<N> n, NodeList<N> n2) {
+    protected <N extends Node> boolean nodesEquals(NodeList<N> n, NodeList<N> n2) {
         if (n == n2) {
             return true;
         }
@@ -58,7 +58,7 @@ public class NoCommentEqualsVisitor implements GenericVisitor<Boolean, Visitable
         return true;
     }
 
-    private <T extends Node> boolean nodeEquals(final T n, final T n2) {
+    protected <T extends Node> boolean nodeEquals(final T n, final T n2) {
         if (n == n2) {
             return true;
         }
