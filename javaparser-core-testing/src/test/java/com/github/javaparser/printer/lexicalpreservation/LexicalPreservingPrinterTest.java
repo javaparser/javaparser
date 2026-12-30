@@ -1791,11 +1791,10 @@ class LexicalPreservingPrinterTest extends AbstractLexicalPreservingTest {
     void addingOrphanCommentToBlockInMethodDeclaration() {
         String actual = "public class Foo {\n" + "  boolean m() {\n" + "    return true;\n" + "  }\n" + "}";
 
-        // that's probably not what we want,
-        // but this is what is implemented in LexicalPreservingPrinter.Observer.concretePropertyChange(..)
+        // The comment is written in front of the block, which then starts its own line
         String expected = "public class Foo {\n"
                 + "  boolean m() //added comment\n"
-                + "{\n"
+                + "  {\n"
                 + "    return true;\n"
                 + "  }\n"
                 + "}";

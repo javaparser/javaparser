@@ -218,17 +218,19 @@ public class LexicalPreservingPrinter {
          *   }
          */
         private void addComment(Node node, Comment comment) {
-            Node container = containerOf(node);
+            Node container = NodeTextProvider.containerOf(node);
             NodeText nodeText = NodeTextProvider.getOrCreateNodeText(container);
             // A node without container has its comment at the beginning of its own text
-            int index = node.getParentNode().isPresent() ? nodeText.findChild(node) : 0;
+            int index = node.getParentNode().isPresent()
+                    ? nodeText.findElement(NodeTextProvider.writtenAs(node, container))
+                    : 0;
             CommentWriter.insert(
                     nodeText,
                     index,
                     comment,
                     NodeTextProvider.isWrittenInsideLine(comment, index, container, nodeText),
-                    indentationInFrontOf(index, nodeText),
-                    node.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
+                    NodeTextProvider.findIndentation(node),
+                    container.getLineEndingStyleOrDefault(LineSeparator.SYSTEM));
         }
 
         /*
@@ -236,7 +238,7 @@ public class LexicalPreservingPrinter {
          */
         private void removeComment(Node node, Comment comment) {
             // An orphan comment is in the text of the node that contains it
-            Node container = comment.isOrphan() ? node : containerOf(node);
+            Node container = comment.isOrphan() ? node : NodeTextProvider.containerOf(node);
             // Nothing to do when the comment is no longer written, for example because it was removed with another node
             CommentFinder.findTextOfComment(comment, container)
                     .ifPresent(nodeText -> CommentWriter.remove(nodeText, nodeText.findChild(comment)));
@@ -246,7 +248,7 @@ public class LexicalPreservingPrinter {
          * Writes a comment in place of the old one.
          */
         private void replaceComment(Node node, Comment oldComment, Comment newComment) {
-            NodeText nodeText = CommentFinder.findTextOfComment(oldComment, containerOf(node))
+            NodeText nodeText = CommentFinder.findTextOfComment(oldComment, NodeTextProvider.containerOf(node))
                     .orElseThrow(
                             () -> new IllegalStateException("The matching comment to be replaced could not be found"));
             int index = nodeText.findChild(oldComment);
@@ -258,7 +260,7 @@ public class LexicalPreservingPrinter {
                 addComment(node, newComment);
                 return;
             }
-            CommentWriter.replace(nodeText, index, newComment, indentationInFrontOf(index, nodeText));
+            CommentWriter.replace(nodeText, index, newComment, NodeTextProvider.findIndentation(node));
         }
 
         /*
@@ -267,37 +269,10 @@ public class LexicalPreservingPrinter {
         private void changeContent(Comment comment, String newContent) {
             // Without text yet, there is nothing to change: the comment will be written with its new content
             if (isAvailableOn(comment)) {
-                CommentWriter.write(comment, newContent, indentationOf(comment));
+                // An orphan comment has no commented node: the indentation is then the one of the comment itself
+                Node node = comment.getCommentedNode().orElse(comment);
+                CommentWriter.write(comment, newContent, NodeTextProvider.findIndentation(node));
             }
-        }
-
-        /*
-         * Returns the indentation of the line where a comment is written, or no indentation if it is not written.
-         */
-        private List<TextElement> indentationOf(Comment comment) {
-            Node commentedNode = comment.getCommentedNode().orElse(null);
-            if (commentedNode == null) {
-                return NodeTextProvider.findIndentation(comment);
-            }
-            return CommentFinder.findTextOfComment(comment, containerOf(commentedNode))
-                    .map(nodeText -> indentationInFrontOf(nodeText.findChild(comment), nodeText))
-                    .orElse(Collections.emptyList());
-        }
-
-        /*
-         * Returns the node whose text is expected to contain the comment of the given node: its parent, or itself when it
-         * has no parent, like a compilation unit.
-         */
-        private Node containerOf(Node node) {
-            return node.getParentNode().orElse(node);
-        }
-
-        /*
-         * Returns the indentation of the line of the given index.
-         */
-        private List<TextElement> indentationInFrontOf(int index, NodeText nodeText) {
-            return IndentationCalculator.computeFromPrecedingElements(
-                    nodeText.getElements().subList(0, index));
         }
 
         /*

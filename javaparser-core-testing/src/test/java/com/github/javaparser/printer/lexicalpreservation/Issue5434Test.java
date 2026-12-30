@@ -57,7 +57,7 @@ class Issue5434Test extends AbstractLexicalPreservingTest {
 
         literal().setLineComment(" c");
 
-        assertLiteral("// c\n1L");
+        assertLiteral("// c\n    1L");
     }
 
     /**

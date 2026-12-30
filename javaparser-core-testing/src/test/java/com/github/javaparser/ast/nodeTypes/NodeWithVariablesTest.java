@@ -21,12 +21,15 @@
 
 package com.github.javaparser.ast.nodeTypes;
 
+import static com.github.javaparser.utils.TestUtils.assertEqualsStringIgnoringEol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.javaparser.JavaParserAdapter;
 import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
+import com.github.javaparser.ast.type.ArrayType;
 import com.github.javaparser.ast.type.PrimitiveType;
 import org.junit.jupiter.api.Test;
 
@@ -109,5 +112,56 @@ class NodeWithVariablesTest {
         VariableDeclarationExpr declaration = parser.parseVariableDeclarationExpr("int[] a[],b[][]");
         declaration.setAllTypes(parser.parseType("Dog"));
         assertEquals("Dog a, b", declaration.toString());
+    }
+
+    /**
+     * The types of the variables are the same, whatever their comments.
+     */
+    @Test
+    void getCommonTypeIgnoresTheComments() {
+        VariableDeclarationExpr declaration = parser.parseVariableDeclarationExpr("int a,b");
+        declaration.getVariable(1).getType().setBlockComment(" c ");
+        assertEquals(PrimitiveType.intType(), declaration.getCommonType());
+    }
+
+    /**
+     * The element types of the variables are the same, whatever their comments.
+     */
+    @Test
+    void getElementTypeIgnoresTheComments() {
+        VariableDeclarationExpr declaration = parser.parseVariableDeclarationExpr("int a,b[]");
+        declaration.getVariable(0).getType().setBlockComment(" c ");
+        assertEquals(PrimitiveType.intType(), declaration.getElementType().removeComment());
+    }
+
+    /**
+     * A comment added to the type of one variable does not make it another type.
+     */
+    @Test
+    void getMaximumCommonTypeIgnoresTheComments() {
+        VariableDeclarationExpr declaration = parser.parseVariableDeclarationExpr("int a,b");
+        declaration.getVariable(1).getType().setBlockComment(" c ");
+        assertEquals(PrimitiveType.intType(), declaration.getMaximumCommonType().get());
+    }
+
+    /**
+     * "int[] a" and "int b[]" have the same type, wherever the brackets are written.
+     */
+    @Test
+    void getMaximumCommonTypeIgnoresThePlaceOfTheBrackets() {
+        VariableDeclarationExpr declaration = parser.parseVariableDeclarationExpr("int[] a,b");
+        ArrayType type = new ArrayType(PrimitiveType.intType(), ArrayType.Origin.NAME, new NodeList<>());
+        declaration.getVariable(1).setType(type);
+        assertEquals("int[]", declaration.getMaximumCommonType().get().toString());
+    }
+
+    /**
+     * The type is printed with its comment, instead of nothing.
+     */
+    @Test
+    void printTheCommentedTypeOfTheFirstVariable() {
+        VariableDeclarationExpr declaration = parser.parseVariableDeclarationExpr("int a,b");
+        declaration.getVariable(0).getType().setBlockComment(" c ");
+        assertEqualsStringIgnoringEol("/* c */\nint a, b", declaration.toString());
     }
 }

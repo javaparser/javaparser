@@ -111,7 +111,23 @@ class CommentWriter {
             removeAllExtraCharacters(nodeText.getElements(), index);
         } else {
             removeAllExtraCharactersStartingFrom(nodeText.getElements().listIterator(index));
+            // The next line now continues the current one: "private // c" and "    int x;" become "private int x;". Its
+            // indentation is removed, unless it is what separates two words, as after "else// c"
+            if (!isAfterWord(nodeText, index)) {
+                while (index < nodeText.numberOfElements()
+                        && nodeText.getTextElement(index).isSpaceOrTab()) {
+                    nodeText.removeElement(index);
+                }
+            }
         }
+    }
+
+    /*
+     * Returns true if the element in front of the given index ends with a letter or a digit, like a keyword or a name.
+     */
+    private static boolean isAfterWord(NodeText nodeText, int index) {
+        String previous = index == 0 ? "" : nodeText.getTextElement(index - 1).expand();
+        return !previous.isEmpty() && Character.isJavaIdentifierPart(previous.charAt(previous.length() - 1));
     }
 
     /*

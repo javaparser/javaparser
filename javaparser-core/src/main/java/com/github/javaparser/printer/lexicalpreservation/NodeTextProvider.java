@@ -27,7 +27,10 @@ import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.comments.*;
+import com.github.javaparser.ast.nodeTypes.NodeWithVariables;
+import com.github.javaparser.ast.type.ArrayType;
 import com.github.javaparser.ast.type.PrimitiveType;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.printer.ConcreteSyntaxModel;
 import com.github.javaparser.printer.concretesyntaxmodel.*;
 import com.github.javaparser.printer.lexicalpreservation.LexicalDifferenceCalculator.CsmChild;
@@ -209,6 +212,33 @@ class NodeTextProvider {
     }
 
     /*
+     * Returns the node whose text is expected to contain the given node and its comment: its parent, or itself when it
+     * has no parent, like a compilation unit. The type of a variable is not in the text of its parent, the variable: it
+     * is written once, in front of all the variables, in the text of their declaration.
+     */
+    static Node containerOf(Node node) {
+        Node parent = node.getParentNode().orElse(node);
+        Node typeOwner = parent;
+        // In "int x[], y", the type written in front of the variables is "int", a component of the type of x
+        while (typeOwner instanceof ArrayType && ((ArrayType) typeOwner).getOrigin() == ArrayType.Origin.NAME) {
+            typeOwner = typeOwner.getParentNode().orElse(null);
+        }
+        return node instanceof Type && typeOwner instanceof VariableDeclarator
+                ? typeOwner.getParentNode().orElse(parent)
+                : parent;
+    }
+
+    /*
+     * Returns the matcher of the element that stands for a node in the text of its container. Each variable of a
+     * declaration has its own type, but only one is written: it stands for the types of all the variables.
+     */
+    static TextElementMatcher writtenAs(Node node, Node container) {
+        return node instanceof Type && container instanceof NodeWithVariables
+                ? element -> element.isChildOfClass(Type.class)
+                : TextElementMatchers.byNode(node);
+    }
+
+    /*
      * Returns the tokens in front of a node, from the nearest to the farthest, including those in the texts of its
      * ancestors.
      */
@@ -216,19 +246,15 @@ class NodeTextProvider {
         if (!node.getParentNode().isPresent()) {
             return new TextElementIteratorsFactory.EmptyIterator<>();
         }
-        // There is the awfully painful case of the fake types involved in variable declarators and
-        // fields or variable declaration that are, of course, an exception...
-        NodeText parentNodeText = getOrCreateNodeText(node.getParentNode().get());
-        int index = parentNodeText.tryToFindChild(node);
+        Node container = containerOf(node);
+        NodeText containerText = getOrCreateNodeText(container);
+        int index = containerText.tryToFindElement(writtenAs(node, container), 0);
         if (index == NodeText.NOT_FOUND) {
-            if (node.getParentNode().get() instanceof VariableDeclarator) {
-                return tokensPreceeding(node.getParentNode().get());
-            }
-            return new TextElementIteratorsFactory.EmptyIterator<TokenTextElement>();
+            return new TextElementIteratorsFactory.EmptyIterator<>();
         }
         return new TextElementIteratorsFactory.CascadingIterator<>(
-                TextElementIteratorsFactory.partialReverseIterator(parentNodeText, index - 1),
-                () -> tokensPreceeding(node.getParentNode().get()));
+                TextElementIteratorsFactory.partialReverseIterator(containerText, index - 1),
+                () -> tokensPreceeding(container));
     }
 
     /*

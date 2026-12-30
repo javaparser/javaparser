@@ -25,6 +25,8 @@ import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.type.ArrayType;
 import com.github.javaparser.ast.type.Type;
+import com.github.javaparser.ast.visitor.NoCommentEqualsVisitor;
+import com.github.javaparser.ast.visitor.TypeEqualsVisitor;
 import com.github.javaparser.metamodel.DerivedProperty;
 import java.util.List;
 import java.util.Optional;
@@ -71,7 +73,7 @@ public interface NodeWithVariables<N extends Node> {
         }
         Type type = variables.get(0).getType();
         for (int i = 1; i < variables.size(); i++) {
-            if (!variables.get(i).getType().equals(type)) {
+            if (!NoCommentEqualsVisitor.equals(variables.get(i).getType(), type)) {
                 throw new AssertionError("The variables do not have a common type.");
             }
         }
@@ -92,7 +94,7 @@ public interface NodeWithVariables<N extends Node> {
         }
         Type type = variables.get(0).getType().getElementType();
         for (int i = 1; i < variables.size(); i++) {
-            if (!variables.get(i).getType().getElementType().equals(type)) {
+            if (!NoCommentEqualsVisitor.equals(variables.get(i).getType().getElementType(), type)) {
                 throw new AssertionError("The variables do not have a common type.");
             }
         }
@@ -155,20 +157,14 @@ public interface NodeWithVariables<N extends Node> {
         // including also the annotations
         while (keepGoing) {
             final int currentLevel = level;
-            // Now, given that equality on nodes consider the position the simplest way is to compare
-            // the pretty-printed string got for a node. We just check all them are the same and if they
-            // are we just just is not null
-            Object[] values = types.stream()
-                    .map(v -> {
-                        Optional<Type> t = helper.toArrayLevel(v, currentLevel);
-                        return t.map(Node::toString).orElse(null);
-                    })
-                    .distinct()
-                    .toArray();
-            if (values.length == 1 && values[0] != null) {
+            Type firstType = helper.toArrayLevel(types.get(0), currentLevel).orElse(null);
+            // A comment added to the type of one variable does not make it another type
+            keepGoing = firstType != null
+                    && types.stream()
+                            .map(type -> helper.toArrayLevel(type, currentLevel).orElse(null))
+                            .allMatch(type -> TypeEqualsVisitor.equals(type, firstType));
+            if (keepGoing) {
                 level++;
-            } else {
-                keepGoing = false;
             }
         }
         return helper.toArrayLevel(types.get(0), --level);

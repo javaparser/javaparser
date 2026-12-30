@@ -121,7 +121,7 @@ class Issue5437Test extends AbstractLexicalPreservingTest {
 
         commentedNode().setLineComment(" d");
 
-        assertPrinted("class A {\n    void m(int a , // d\nint b) { }\n}\n");
+        assertPrinted("class A {\n    void m(int a , // d\n    int b) { }\n}\n");
     }
 
     /**
