@@ -44,11 +44,11 @@ import com.github.javaparser.symbolsolver.utils.FileUtils;
 import com.google.common.cache.CacheBuilder;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -69,7 +69,7 @@ public class JavaParserTypeSolver implements TypeSolver {
     private TypeSolver parent;
 
     private final Cache<Path, Optional<CompilationUnit>> parsedFiles;
-    private final Cache<Path, List<CompilationUnit>> parsedDirectories;
+    private final Map<Path, SourceDirectoryIndex> directoryIndexes = new ConcurrentHashMap<>();
     private final Cache<String, SymbolReference<ResolvedReferenceTypeDeclaration>> foundTypes;
     private final HashMap<String, List<String>> modulesToExportedPackages;
     private static final int CACHE_SIZE_UNSET = -1;
@@ -120,7 +120,6 @@ public class JavaParserTypeSolver implements TypeSolver {
         this.srcDir = srcDir;
         javaParser = new JavaParser(parserConfiguration);
         parsedFiles = BuildCache(cacheSizeLimit);
-        parsedDirectories = BuildCache(cacheSizeLimit);
         foundTypes = BuildCache(cacheSizeLimit);
         modulesToExportedPackages = new HashMap<>();
         populateModuleInfoCache(srcDir);
@@ -156,7 +155,7 @@ public class JavaParserTypeSolver implements TypeSolver {
      * @param javaParser                The {@link JavaParser} to be used when parsing .java files.
      * @param parsedFilesCache          The cache to be used to store {@link CompilationUnit} that is associated with
      *                                  a file.
-     * @param parsedDirectoriesCache    The cache to store the list of {@link CompilationUnit} in a given directory.
+     * @param parsedDirectoriesCache    It is not used anymore, because the directories are not parsed as a whole.
      * @param foundTypesCache           The cache that associated a qualified name to its {@link SymbolReference}.
      */
     public JavaParserTypeSolver(
@@ -178,7 +177,6 @@ public class JavaParserTypeSolver implements TypeSolver {
         this.srcDir = srcDir;
         this.javaParser = javaParser;
         this.parsedFiles = parsedFilesCache;
-        this.parsedDirectories = parsedDirectoriesCache;
         this.foundTypes = foundTypesCache;
         modulesToExportedPackages = new HashMap<>();
         populateModuleInfoCache(srcDir);
@@ -248,46 +246,15 @@ public class JavaParserTypeSolver implements TypeSolver {
     }
 
     /**
-     * Note that this parse only files directly contained in this directory.
-     * It does not traverse recursively all children directory.
+     * The files, directly contained in the given directory, that could declare a type with the given simple name.
+     * The other ones do not need to be parsed.
      */
-    private List<CompilationUnit> parseDirectory(Path srcDirectory) {
-        return parseDirectory(srcDirectory, false);
-    }
-
-    private List<CompilationUnit> parseDirectoryRecursively(Path srcDirectory) {
-        return parseDirectory(srcDirectory, true);
-    }
-
-    private List<CompilationUnit> parseDirectory(Path srcDirectory, boolean recursively) {
-        try {
-            Optional<List<CompilationUnit>> cachedValue = parsedDirectories.get(srcDirectory.toAbsolutePath());
-            if (cachedValue.isPresent()) {
-                return cachedValue.get();
-            }
-
-            // If not cached, we need to load it
-            List<CompilationUnit> units = new ArrayList<>();
-            if (Files.exists(srcDirectory)) {
-                try (DirectoryStream<Path> srcDirectoryStream = Files.newDirectoryStream(srcDirectory)) {
-                    srcDirectoryStream.forEach(file -> {
-                        if (file.getFileName()
-                                .toString()
-                                .toLowerCase(Locale.ROOT)
-                                .endsWith(".java")) {
-                            parse(file).ifPresent(units::add);
-                        } else if (recursively && file.toFile().isDirectory()) {
-                            units.addAll(parseDirectoryRecursively(file));
-                        }
-                    });
-                }
-            }
-            parsedDirectories.put(srcDirectory.toAbsolutePath(), units);
-            return units;
-        } catch (IOException e) {
-            throw new RuntimeException(
-                    "Unable to parse directory due to an exception. Directory:" + srcDirectory.toAbsolutePath(), e);
-        }
+    private List<Path> filesDeclaring(String simpleName, Path directory) {
+        SourceDirectoryIndex index = directoryIndexes.computeIfAbsent(
+                directory.toAbsolutePath(),
+                path -> new SourceDirectoryIndex(
+                        path, javaParser.getParserConfiguration().getCharacterEncoding()));
+        return index.filesDeclaring(simpleName);
     }
 
     @Override
@@ -339,13 +306,12 @@ public class JavaParserTypeSolver implements TypeSolver {
                 dirToParse = FileUtils.getParentPath(filePath.toString());
             }
 
-            // If this is not possible we parse all files
+            // If this is not possible we look at the other files
             // We try just in the same package, for classes defined in a file not named as the class itself
             if (FileUtils.isValidPath(dirToParse)) {
-                List<CompilationUnit> compilationUnits = parseDirectory(Paths.get(dirToParse));
-                for (CompilationUnit compilationUnit : compilationUnits) {
+                for (Path file : filesDeclaring(nameElements[i - 1], Paths.get(dirToParse))) {
                     Optional<com.github.javaparser.ast.body.TypeDeclaration<?>> astTypeDeclaration =
-                            Navigator.findType(compilationUnit, typeName.toString());
+                            parse(file).flatMap(unit -> Navigator.findType(unit, typeName.toString()));
                     if (astTypeDeclaration.isPresent()) {
                         return SymbolReference.solved(
                                 JavaParserFacade.get(this).getTypeDeclaration(astTypeDeclaration.get()));
