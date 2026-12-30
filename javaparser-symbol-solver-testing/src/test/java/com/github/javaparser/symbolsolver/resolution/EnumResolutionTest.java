@@ -45,6 +45,10 @@ import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserEnumDeclaration;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class EnumResolutionTest extends AbstractResolutionTest {
@@ -226,5 +230,37 @@ class EnumResolutionTest extends AbstractResolutionTest {
         final ResolvedType resolvedType = methodCallExpr.calculateResolvedType();
         assertEquals("ClassTest.SecurityPolicyScopedTemplatesKeys[]", resolvedType.describe());
         assertTrue(rd.isStatic());
+    }
+
+    @Test
+    void implicitMethodsAreDeclaredMethods() {
+        StaticJavaParser.getParserConfiguration().setSymbolResolver(new JavaSymbolSolver(new ReflectionTypeSolver()));
+        EnumDeclaration color = StaticJavaParser.parse("enum Color { RED; void paint() { } }")
+                .findFirst(EnumDeclaration.class)
+                .get();
+
+        Set<String> signatures = color.resolve().getDeclaredMethods().stream()
+                .filter(method -> !method.isAbstract())
+                .map(ResolvedMethodDeclaration::getSignature)
+                .collect(Collectors.toSet());
+
+        assertEquals(new HashSet<>(Arrays.asList("paint()", "values()", "valueOf(java.lang.String)")), signatures);
+        // JLS 8.9.3: they are public, even if the enum is not
+        assertTrue(color.resolve().getDeclaredMethods().stream()
+                .filter(ResolvedMethodDeclaration::isStatic)
+                .allMatch(method -> method.accessSpecifier() == AccessSpecifier.PUBLIC));
+    }
+
+    @Test
+    void methodReferenceToImplicitMethod() {
+        StaticJavaParser.getParserConfiguration().setSymbolResolver(new JavaSymbolSolver(new ReflectionTypeSolver()));
+        MethodCallExpr call = StaticJavaParser.parse("import java.util.stream.*;\n"
+                        + "enum Color { RED }\n"
+                        + "class Test { void test(Stream<String> strings) { strings.map(Color::valueOf); } }")
+                .findFirst(MethodCallExpr.class)
+                .get();
+
+        assertEquals(
+                "java.util.stream.Stream<Color>", call.calculateResolvedType().describe());
     }
 }

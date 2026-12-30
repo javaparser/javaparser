@@ -55,7 +55,6 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
                 SymbolResolutionCapability {
 
     private static final String VALUES = "values";
-    private static final String VALUE_OF = "valueOf";
 
     private TypeSolver typeSolver;
     private EnumDeclaration wrappedNode;
@@ -75,7 +74,11 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
 
     @Override
     public Set<ResolvedMethodDeclaration> getDeclaredMethods() {
-        return javaParserTypeAdapter.getDeclaredMethods();
+        Set<ResolvedMethodDeclaration> methods = javaParserTypeAdapter.getDeclaredMethods();
+        // JLS 8.9.3: every enum implicitly declares values() and valueOf(String)
+        methods.add(new ValuesMethod(this, typeSolver));
+        methods.add(new ValueOfMethod(this, typeSolver));
+        return methods;
     }
 
     public Context getContext() {
@@ -188,32 +191,12 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
             List<ResolvedType> argumentTypes,
             Context invokationContext,
             List<ResolvedType> typeParameters) {
-        if (VALUES.equals(name) && argumentTypes.isEmpty()) {
-            return Optional.of(new MethodUsage(new JavaParserEnumDeclaration.ValuesMethod(this, typeSolver)));
-        }
-        if (VALUE_OF.equals(name) && argumentTypes.size() == 1) {
-            ResolvedType argument = argumentTypes.get(0);
-            if (argument.isReferenceType()
-                    && "java.lang.String".equals(argument.asReferenceType().getQualifiedName())) {
-                return Optional.of(new MethodUsage(new JavaParserEnumDeclaration.ValueOfMethod(this, typeSolver)));
-            }
-        }
         return MemberResolutionLogic.solveMethodAsUsageInMembers(this, name, argumentTypes, getContext(), typeSolver);
     }
 
     @Override
     public SymbolReference<ResolvedMethodDeclaration> solveMethod(
             String name, List<ResolvedType> argumentsTypes, boolean staticOnly) {
-        if (VALUES.equals(name) && argumentsTypes.isEmpty()) {
-            return SymbolReference.solved(new JavaParserEnumDeclaration.ValuesMethod(this, typeSolver));
-        }
-        if (VALUE_OF.equals(name) && argumentsTypes.size() == 1) {
-            ResolvedType argument = argumentsTypes.get(0);
-            if (argument.isReferenceType()
-                    && "java.lang.String".equals(argument.asReferenceType().getQualifiedName())) {
-                return SymbolReference.solved(new JavaParserEnumDeclaration.ValueOfMethod(this, typeSolver));
-            }
-        }
         return MemberResolutionLogic.solveMethodInMembers(this, name, argumentsTypes, staticOnly, typeSolver);
     }
 
@@ -338,7 +321,7 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
 
         @Override
         public boolean isAbstract() {
-            throw new UnsupportedOperationException();
+            return false;
         }
 
         @Override
@@ -363,7 +346,7 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
 
         @Override
         public AccessSpecifier accessSpecifier() {
-            return enumDeclaration.getWrappedNode().getAccessSpecifier();
+            return AccessSpecifier.PUBLIC;
         }
 
         @Override
