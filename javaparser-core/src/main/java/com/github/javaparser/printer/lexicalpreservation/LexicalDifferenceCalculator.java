@@ -24,10 +24,13 @@ import com.github.javaparser.GeneratedJavaParserConstants;
 import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
+import com.github.javaparser.ast.nodeTypes.NodeWithVariables;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.printer.ConcreteSyntaxModel;
 import com.github.javaparser.printer.SourcePrinter;
 import com.github.javaparser.printer.Stringable;
@@ -36,6 +39,7 @@ import com.github.javaparser.printer.lexicalpreservation.changes.*;
 import com.github.javaparser.utils.LineSeparator;
 import com.github.javaparser.utils.Utils;
 import java.util.*;
+import java.util.stream.Collectors;
 
 class LexicalDifferenceCalculator {
 
@@ -368,7 +372,42 @@ class LexicalDifferenceCalculator {
      */
     private Object getValueOrNull(ObservableProperty property, Node node, Change change) {
         Object value = change.getValue(property, node);
-        return value instanceof Optional ? ((Optional<?>) value).orElse(null) : value;
+        if (value instanceof Optional) {
+            value = ((Optional<?>) value).orElse(null);
+        }
+        return value == null && property == ObservableProperty.MAXIMUM_COMMON_TYPE
+                ? typeOfDifferentVariables(node, change)
+                : value;
+    }
+
+    /*
+     * Returns the type to write in front of the variables of a declaration when they have no common type before the
+     * change. This is the case while their types are changed one after the other: between "int x, y;" and
+     * "String x, y;", x is a String and y is still an int, which cannot be written in Java. A type always stays in the
+     * text, so the next one takes its place, with the same spaces around it.
+     */
+    private Type typeOfDifferentVariables(Node declaration, Change change) {
+        // The variables may have a common type again when one of them is removed or replaced
+        List<Type> types = ((NodeList<?>) change.getValue(ObservableProperty.VARIABLES, declaration))
+                .stream()
+                        .map(variable -> ((VariableDeclarator) variable).getType())
+                        .collect(Collectors.toList());
+        Optional<Type> commonType =
+                types.isEmpty() ? Optional.empty() : NodeWithVariables.calculateMaximumCommonType(types);
+        return commonType.orElseGet(() -> writtenType(declaration));
+    }
+
+    /*
+     * Returns the type written in the text of a declaration, or null when there is none: for example a declaration built
+     * in code with variables of different types.
+     */
+    private Type writtenType(Node declaration) {
+        return NodeText.of(declaration)
+                .flatMap(text -> text.getElements().stream()
+                        .filter(element -> element.isChildOfClass(Type.class))
+                        .findFirst())
+                .map(element -> (Type) ((ChildTextElement) element).getChild())
+                .orElse(null);
     }
 
     /**
