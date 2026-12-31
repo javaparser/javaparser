@@ -34,6 +34,8 @@ import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.type.UnknownType;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class LambdaExprTest {
@@ -92,6 +94,59 @@ class LambdaExprTest {
     void getNoExpressionBody() {
         LambdaExpr lambdaExpr = parser.parseExpression("x -> {y;}").asLambdaExpr();
         assertEquals("Optional.empty", lambdaExpr.getExpressionBody().toString());
+    }
+
+    @Test
+    void returnStatements() {
+        assertReturnStatements("x -> { if (x) { return 1; } return 2; }", "return 1;", "return 2;");
+    }
+
+    @Test
+    void returnStatementWithoutValue() {
+        assertReturnStatements("x -> { return; }", "return;");
+    }
+
+    @Test
+    void noReturnStatementInAnExpressionBody() {
+        assertReturnStatements("x -> y");
+    }
+
+    @Test
+    void returnStatementOfANestedLambdaIsLeftOut() {
+        assertReturnStatements("x -> { Runnable r = () -> { return; }; return 1; }", "return 1;");
+    }
+
+    @Test
+    void returnStatementOfAnAnonymousClassIsLeftOut() {
+        assertReturnStatements("x -> { Object o = new Object() { int f() { return 1; } }; return 2; }", "return 2;");
+    }
+
+    @Test
+    void returnStatementOfALocalClassIsLeftOut() {
+        assertReturnStatements("x -> { class A { int f() { return 1; } } return 2; }", "return 2;");
+    }
+
+    @Test
+    void returnStatementOfAConstructorIsLeftOut() {
+        assertReturnStatements("x -> { class A { A() { return; } } return 1; }", "return 1;");
+    }
+
+    @Test
+    void returnStatementsOfANestedLambda() {
+        LambdaExpr outer =
+                parser.parseExpression("x -> { return y -> { return 1; }; }").asLambdaExpr();
+        LambdaExpr nested = outer.findAll(LambdaExpr.class).get(1);
+        assertEquals("[return 1;]", nested.getReturnStatements().toString());
+    }
+
+    /**
+     * Checks the statements that return from the given lambda, in the order of the source.
+     */
+    private void assertReturnStatements(String lambda, String... expected) {
+        LambdaExpr lambdaExpr = parser.parseExpression(lambda).asLambdaExpr();
+        assertEquals(
+                Arrays.asList(expected),
+                lambdaExpr.getReturnStatements().stream().map(Node::toString).collect(Collectors.toList()));
     }
 
     @Test

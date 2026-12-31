@@ -27,6 +27,7 @@ import com.github.javaparser.ast.AllFieldsConstructor;
 import com.github.javaparser.ast.Generated;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.CallableDeclaration;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.nodeTypes.NodeWithParameters;
 import com.github.javaparser.ast.observer.ObservableProperty;
@@ -40,6 +41,7 @@ import com.github.javaparser.ast.visitor.VoidVisitor;
 import com.github.javaparser.metamodel.DerivedProperty;
 import com.github.javaparser.metamodel.JavaParserMetaModel;
 import com.github.javaparser.metamodel.LambdaExprMetaModel;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -209,6 +211,17 @@ public class LambdaExpr extends Expression implements NodeWithParameters<LambdaE
             return Optional.of(body.asExpressionStmt().getExpression());
         }
         return Optional.empty();
+    }
+
+    /**
+     * Returns the statements that return from this lambda. The ones that return from a lambda, a method or a
+     * constructor declared in its body are left out (JLS 14.17).
+     */
+    public List<ReturnStmt> getReturnStatements() {
+        return body.findAll(ReturnStmt.class, returnStmt -> returnStmt
+                .findAncestor(node -> node instanceof LambdaExpr || node instanceof CallableDeclaration, Node.class)
+                .filter(target -> target == this)
+                .isPresent());
     }
 
     @Override
