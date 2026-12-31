@@ -136,11 +136,13 @@ public class VariableDeclarator extends Node
                             }
                         }
                         Optional<Type> newMaxCommonType = NodeWithVariables.calculateMaximumCommonType(types);
+                        // The variables may have no common type yet, because their types are changed one after the
+                        // other: the new type is then the one to write in front of them
                         ((Node) nodeWithVariables)
                                 .notifyPropertyChange(
                                         ObservableProperty.MAXIMUM_COMMON_TYPE,
                                         currentMaxCommonType.orElse(null),
-                                        newMaxCommonType.orElse(null));
+                                        newMaxCommonType.orElse((Type) newValue));
                     }
                 }
             }

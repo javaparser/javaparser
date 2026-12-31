@@ -78,7 +78,7 @@ class FieldDeclarationTransformationsTest extends AbstractLexicalPreservingTest 
         FieldDeclaration it = consider("int a, b;");
         assertTransformedToString("int a, b;", it);
         it.getVariable(0).setType("Xyz");
-        assertTransformedToString(" a, b;", it);
+        assertTransformedToString("Xyz a, b;", it);
         it.getVariable(1).setType("Xyz");
         assertTransformedToString("Xyz a, b;", it);
     }
