@@ -1,0 +1,5 @@
+# name	repository	commit	directory of the Maven module that gives the classpath	source roots (comma separated)	Java release javac compiles for (- for the one of the JDK)
+spring-petclinic	https://github.com/spring-projects/spring-petclinic.git	3be767b4d6ebde5e331302c546d31a3e6884737c	.	src/main/java	-
+commons-lang	https://github.com/apache/commons-lang.git	29ccc7665f3bc5d84155a3092ab2209a053324e6	.	src/main/java	-
+guava	https://github.com/google/guava.git	5c71d2a15435399fa62508d807d5cc83506f7496	guava	guava/src	-
+jool	https://github.com/jOOQ/jOOL.git	1c943c5aebef301e1169e4315d6c0a7cc317af4c	jOOL	jOOL/src/main/java	9

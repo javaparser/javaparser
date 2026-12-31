@@ -60,6 +60,69 @@
 
     <profiles>
         <profile>
+            <!--
+                Compares the symbol solver with javac on real projects: see src/javac-comparison/README.md.
+                Not part of the normal build and not run on pull requests. Needs JDK 16 or later,
+                because the test uses the API of javac; JDK 21 is the reference, the one the baseline
+                is produced with.
+            -->
+            <id>JavacComparison</id>
+            <properties>
+                <javac.comparison.exports>jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED</javac.comparison.exports>
+                <javac.comparison.exports.tree>jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED</javac.comparison.exports.tree>
+                <jacoco.skip>true</jacoco.skip>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>add-javac-comparison-sources</id>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <phase>generate-test-sources</phase>
+                                <configuration>
+                                    <sources>
+                                        <source>src/javac-comparison/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <!-- add-exports cannot be combined with release -->
+                            <release combine.self="override"/>
+                            <source>11</source>
+                            <target>11</target>
+                            <compilerArgs>
+                                <arg>--add-exports</arg>
+                                <arg>${javac.comparison.exports}</arg>
+                                <arg>--add-exports</arg>
+                                <arg>${javac.comparison.exports.tree}</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <groups>JavacComparison</groups>
+                            <argLine>-Xmx8g --add-exports ${javac.comparison.exports} --add-exports ${javac.comparison.exports.tree}</argLine>
+                            <reportFormat>plain</reportFormat>
+                            <failIfNoTests>true</failIfNoTests>
+                            <redirectTestOutputToFile>false</redirectTestOutputToFile>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>NonSlowTests</id>
             <activation>
                 <activeByDefault>true</activeByDefault>

@@ -1,0 +1,50 @@
+name: Compare the symbol solver with javac
+
+on:
+  # Once a week, on Monday
+  schedule:
+    - cron: '0 4 * * 1'
+
+  # Enable manual triggering
+  workflow_dispatch:
+
+jobs:
+  javac_comparison:
+    name: Comparison with javac
+    # the weekly run only in the main repository, not in the forks
+    if: github.event_name != 'schedule' || github.repository == 'javaparser/javaparser'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout latest code
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: 21
+          java-package: jdk
+
+      - name: Cache Maven packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2
+          key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+          restore-keys: ${{ runner.os }}-m2
+
+      ## Fetches the projects of the corpus, then runs javac and the symbol solver on them.
+      ## Fails if the solver agrees with javac less than in the baseline.
+      - name: Compare the symbol solver with javac
+        shell: bash
+        run: ./mvnw -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn -B --errors --activate-profiles JavacComparison --projects javaparser-symbol-solver-testing --also-make test
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: javac-comparison
+          path: |
+            javaparser-symbol-solver-testing/target/javac-comparison/REPORT.md
+            javaparser-symbol-solver-testing/target/javac-comparison/differences.tsv
+            javaparser-symbol-solver-testing/target/javac-comparison/summary.tsv
