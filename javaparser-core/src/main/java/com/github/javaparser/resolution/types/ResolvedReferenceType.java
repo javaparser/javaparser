@@ -576,19 +576,22 @@ public abstract class ResolvedReferenceType
                                             .map(ResolvedTypeParameterDeclaration.Bound::getType)
                                             .map(type -> type.erasure())
                                             .collect(Collectors.toList());
-                            return thisBounds.size() == otherBounds.size() && otherBounds.containsAll(thisBounds);
+                            if (thisBounds.size() != otherBounds.size() || !otherBounds.containsAll(thisBounds)) {
+                                return false;
+                            }
+                        } else if (otherParam instanceof ResolvedTypeVariable) {
+                            if (!compareConsideringVariableTypeParameters(
+                                    thisParam, (ResolvedTypeVariable) otherParam)) {
+                                return false;
+                            }
+                        } else if (thisParam instanceof ResolvedTypeVariable) {
+                            if (!compareConsideringVariableTypeParameters(
+                                    otherParam, (ResolvedTypeVariable) thisParam)) {
+                                return false;
+                            }
+                        } else {
+                            return false;
                         }
-                        if (!(thisParam instanceof ResolvedTypeVariable)
-                                && otherParam instanceof ResolvedTypeVariable) {
-                            return compareConsideringVariableTypeParameters(
-                                    thisParam, (ResolvedTypeVariable) otherParam);
-                        }
-                        if (thisParam instanceof ResolvedTypeVariable
-                                && !(otherParam instanceof ResolvedTypeVariable)) {
-                            return compareConsideringVariableTypeParameters(
-                                    otherParam, (ResolvedTypeVariable) thisParam);
-                        }
-                        return false;
                     }
                 }
             }
@@ -600,21 +603,20 @@ public abstract class ResolvedReferenceType
     //
     // Private methods
     //
-    private boolean compareConsideringVariableTypeParameters(
-            ResolvedType referenceType, ResolvedTypeVariable typeVariable) {
-        // verify if the ResolvedTypeVariable has only one type variable and the bound is
-        // not a reference type with a bound parameter
-        // for example EnumSet<E> noneOf(Class<E> elementType)
-        List<Bound> bounds = typeVariable.asTypeVariable().asTypeParameter().getBounds();
-        if (bounds.size() == 1) {
-            ResolvedType boundType = bounds.get(0).getType();
-            boolean hasTypeParameter = boundType.isReferenceType()
-                    && !boundType.asReferenceType().typeParametersMap.isEmpty();
-            return hasTypeParameter
-                    ? compareConsideringTypeParameters(boundType.asReferenceType())
-                    : boundType.isAssignableBy(referenceType);
+    /**
+     * Whether {@code type} satisfies the bound of {@code typeVariable}. The answer is always negative when the type
+     * variable does not have exactly one bound, or when this bound has type arguments: they may mention the type
+     * variable itself, as in {@code E extends Enum<E>}, which would have to be inferred first.
+     */
+    private boolean compareConsideringVariableTypeParameters(ResolvedType type, ResolvedTypeVariable typeVariable) {
+        List<Bound> bounds = typeVariable.asTypeParameter().getBounds();
+        if (bounds.size() != 1) {
+            return false;
         }
-        return false;
+        ResolvedType boundType = bounds.get(0).getType();
+        boolean hasTypeArguments = boundType.isReferenceType()
+                && !boundType.asReferenceType().typeParametersMap.isEmpty();
+        return !hasTypeArguments && boundType.isAssignableBy(type);
     }
 
     private static List<ResolvedType> deriveParams(ResolvedReferenceTypeDeclaration typeDeclaration) {
