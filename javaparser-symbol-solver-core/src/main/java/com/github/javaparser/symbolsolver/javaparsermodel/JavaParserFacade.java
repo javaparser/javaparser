@@ -292,7 +292,8 @@ public class JavaParserFacade {
                 if (!lambdaExpr.getBody().isBlockStmt()) {
                     bodyBlockHasExplicitNonVoidReturn = Optional.empty();
                 } else {
-                    Optional<ReturnStmt> explicitReturn = lambdaExpr.getBody().findFirst(ReturnStmt.class);
+                    Optional<ReturnStmt> explicitReturn =
+                            lambdaExpr.getReturnStatements().stream().findFirst();
                     if (explicitReturn.isPresent()) {
                         bodyBlockHasExplicitNonVoidReturn =
                                 Optional.of(explicitReturn.get().getExpression().isPresent());
@@ -339,8 +340,7 @@ public class JavaParserFacade {
         List<Expression> resultExpressions = lambdaExpr
                 .getExpressionBody()
                 .map(Collections::singletonList)
-                .orElseGet(() -> lambdaExpr.getBody().findAll(ReturnStmt.class).stream()
-                        .filter(returnStmt -> isReturnOf(returnStmt, lambdaExpr))
+                .orElseGet(() -> lambdaExpr.getReturnStatements().stream()
                         .map(ReturnStmt::getExpression)
                         .filter(Optional::isPresent)
                         .map(Optional::get)
@@ -355,16 +355,6 @@ public class JavaParserFacade {
             }
         }
         return resultTypes;
-    }
-
-    /**
-     * Whether the statement returns from the lambda itself, and not from a lambda or a method declared in its body.
-     */
-    private static boolean isReturnOf(ReturnStmt returnStmt, LambdaExpr lambdaExpr) {
-        return returnStmt
-                .findAncestor(node -> node instanceof LambdaExpr || node instanceof MethodDeclaration, Node.class)
-                .filter(ancestor -> ancestor == lambdaExpr)
-                .isPresent();
     }
 
     /**

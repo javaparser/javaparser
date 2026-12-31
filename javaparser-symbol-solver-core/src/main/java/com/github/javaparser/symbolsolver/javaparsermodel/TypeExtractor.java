@@ -735,10 +735,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             if (lambdaExpr.getBody() instanceof ExpressionStmt) {
                 actualType = facade.getType(((ExpressionStmt) lambdaExpr.getBody()).getExpression());
             } else if (lambdaExpr.getBody() instanceof BlockStmt) {
-                BlockStmt blockStmt = (BlockStmt) lambdaExpr.getBody();
-
-                // Get all the return statements in the lambda block
-                List<ReturnStmt> returnStmts = blockStmt.findAll(ReturnStmt.class);
+                List<ReturnStmt> returnStmts = lambdaExpr.getReturnStatements();
 
                 if (returnStmts.size() > 0) {
                     Set<ResolvedType> resolvedTypes = returnStmts.stream()
