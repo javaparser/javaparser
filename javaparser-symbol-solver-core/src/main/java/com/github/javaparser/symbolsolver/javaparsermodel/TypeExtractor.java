@@ -574,8 +574,11 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             case PREFIX_DECREMENT:
             case POSTFIX_INCREMENT:
             case PREFIX_INCREMENT:
-            case BITWISE_COMPLEMENT:
                 return node.getExpression().accept(this, solveLambdas);
+            case BITWISE_COMPLEMENT:
+                // JLS 15.15.5: the operand undergoes binary numeric promotion, so byte, short, char
+                // and their boxed counterparts are promoted to int and long stays long.
+                return ResolvedPrimitiveType.unp(node.getExpression().accept(this, solveLambdas));
             default:
                 throw new UnsupportedOperationException(node.getOperator().name());
         }
