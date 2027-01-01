@@ -140,7 +140,7 @@ public class NodeFinderVisitor extends VoidVisitorAdapter<Range> {
      * A range-based function that is evaluated on each node of the AST until a node
      * matches the function.
      */
-    private static BiFunction<Node, Range, Boolean> fn;
+    private final BiFunction<Node, Range, Boolean> fn;
 
     public NodeFinderVisitor(BiFunction<Node, Range, Boolean> fn) {
         this.fn = fn;
