@@ -167,6 +167,10 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
         return false;
     }
 
+    /**
+     * The qualified names are compared because two different types can have the same source code, and the nodes because
+     * two local types can have the same qualified name.
+     */
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -174,7 +178,7 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
 
         JavaParserEnumDeclaration that = (JavaParserEnumDeclaration) o;
 
-        return wrappedNode.equals(that.wrappedNode);
+        return getQualifiedName().equals(that.getQualifiedName()) && wrappedNode.equals(that.wrappedNode);
     }
 
     @Override
