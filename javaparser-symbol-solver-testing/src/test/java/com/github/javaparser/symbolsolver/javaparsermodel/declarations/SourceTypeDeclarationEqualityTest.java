@@ -35,6 +35,8 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeS
 import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
 
 /**
  * Two types declared in source code are not the same type only because their source code is the same.
@@ -57,7 +59,9 @@ class SourceTypeDeclarationEqualityTest {
         assertEquals(conditionalType("enum C { X }", "enum C { Y }"), conditionalType("enum C { X }", "enum C { X }"));
     }
 
+    // java.lang.Record does not exist before Java 14
     @Test
+    @EnabledForJreRange(min = JRE.JAVA_14)
     void conditionalExpressionOnRecordsWithTheSameSourceCode() {
         assertEquals("java.lang.Record", conditionalType("record C(int x) {}", "record C(int x) {}"));
     }
