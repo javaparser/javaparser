@@ -635,6 +635,19 @@ public class JavaParserFacade {
                 .orElse(false);
     }
 
+    /**
+     * Whether the scope of a method reference, which the parser always reads as a type when it is a name, is really a
+     * type and not a variable (JLS §15.13). A type is looked up first, as for the type of the scope in
+     * {@link TypeExtractor#visit(TypeExpr, Boolean)}.
+     */
+    private boolean isTypeName(Type scope) {
+        // Only a class type can be written like a variable: int[] is always a type
+        return !scope.isClassOrInterfaceType()
+                || JavaParserFactory.getContext(scope, typeSolver)
+                        .solveType(scope.asClassOrInterfaceType().getNameWithScope())
+                        .isSolved();
+    }
+
     public MethodUsage toMethodUsage(MethodReferenceExpr methodReferenceExpr, List<ResolvedType> paramTypes) {
         // JLS §15.13.1: "A method reference expression consists of a ReferenceType or Primary,
         // followed by :: and a method name."
@@ -697,7 +710,7 @@ public class JavaParserFacade {
         //            → The receiver is foo (already bound at reference creation time)
         Optional<MethodUsage> result;
 
-        if (scope.isTypeExpr() && !methodReferenceExpr.isScopePrimaryExpr()) {
+        if (scope.isTypeExpr() && isTypeName(scope.asTypeExpr().getType())) {
             // JLS §15.13.1: "If the method reference expression has the form ReferenceType ::
             // [TypeArguments] Identifier, the potentially applicable methods are:"
             //

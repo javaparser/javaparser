@@ -295,7 +295,7 @@ public class MethodReferenceExpr extends Expression
         return true;
     }
 
-    /*
+    /**
      * https://docs.oracle.com/javase/specs/jls/se8/html/jls-15.html#jls-15.13
      * Workaround to handle cases where scope should have been parsed as a primary expression.
      * A change to the grammar should lead to the removal of this method.
@@ -304,7 +304,11 @@ public class MethodReferenceExpr extends Expression
      * foo should not be considered a type expression as String could be in the expression String::length.
      * This method compares the scope (e.g. foo) with the resolved type, e.g. Foo.
      * If they are different, we consider it to be a primary expression.
+     *
+     * @deprecated Comparing names gives wrong results, e.g. for a variable "r" of type "Bar". The symbol solver no
+     * longer uses this method.
      */
+    @Deprecated
     public boolean isScopePrimaryExpr() {
         ResolvedType scopeType = getScope().calculateResolvedType();
         if (scopeType.isTypeVariable()) {
