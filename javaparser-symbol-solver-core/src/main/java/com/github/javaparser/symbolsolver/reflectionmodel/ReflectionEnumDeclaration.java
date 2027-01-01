@@ -88,6 +88,27 @@ public class ReflectionEnumDeclaration extends AbstractTypeDeclaration
         this.reflectionClassAdapter = new ReflectionClassAdapter(clazz, typeSolver, this);
     }
 
+    /**
+     * Two declarations are equal when they describe the same class, even if it was solved twice.
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+
+        ReflectionEnumDeclaration that = (ReflectionEnumDeclaration) o;
+
+        return clazz.equals(that.clazz);
+    }
+
+    /**
+     * Consistent with {@link #equals(Object)}.
+     */
+    @Override
+    public int hashCode() {
+        return clazz.hashCode();
+    }
+
     ///
     /// Public methods
     ///
