@@ -25,6 +25,7 @@ import static java.util.Arrays.asList;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.expr.UnaryExpr;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.io.Reader;
 import java.util.*;
 import java.util.function.Function;
@@ -55,17 +56,31 @@ public class Utils {
     }
 
     public static <T extends Number> T assertNonNegative(T number) {
-        if (number.longValue() < 0) {
+        if (signum(number) < 0) {
             throw new AssertionError("A number was unexpectedly negative.");
         }
         return number;
     }
 
     public static <T extends Number> T assertPositive(T number) {
-        if (number.longValue() <= 0) {
+        if (signum(number) <= 0) {
             throw new AssertionError("A number was unexpectedly non-positive.");
         }
         return number;
+    }
+
+    // Sign of a Number without truncating it through longValue(), which
+    // would let -0.5 pass as non-negative and reject 0.5 as non-positive.
+    // NaN counts as negative so both assertions above reject it.
+    private static int signum(Number number) {
+        double value = number.doubleValue();
+        if (Double.isNaN(value)) {
+            return -1;
+        }
+        if (Double.isInfinite(value)) {
+            return value > 0 ? 1 : -1;
+        }
+        return new BigDecimal(number.toString()).signum();
     }
 
     /**
