@@ -426,6 +426,11 @@ public final class StringEscapeUtils {
                 if (index + i + 4 <= input.length()) {
                     // Get 4 hex digits
                     final CharSequence unicode = input.subSequence(index + i, index + i + 4);
+                    for (int j = 0; j < 4; j++) {
+                        if (Character.digit(unicode.charAt(j), 16) == -1) {
+                            throw new IllegalArgumentException("Unable to parse unicode value: " + unicode);
+                        }
+                    }
                     try {
                         final int value = Integer.parseInt(unicode.toString(), 16);
                         out.write((char) value);
