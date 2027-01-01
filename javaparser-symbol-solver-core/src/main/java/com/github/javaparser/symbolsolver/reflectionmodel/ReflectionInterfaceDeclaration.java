@@ -128,7 +128,7 @@ public class ReflectionInterfaceDeclaration extends AbstractTypeDeclaration
 
         ReflectionInterfaceDeclaration that = (ReflectionInterfaceDeclaration) o;
 
-        if (!clazz.getCanonicalName().equals(that.clazz.getCanonicalName())) return false;
+        if (!clazz.equals(that.clazz)) return false;
 
         return getTypeParameters().equals(that.getTypeParameters());
     }
