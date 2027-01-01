@@ -71,6 +71,27 @@ public class JavassistEnumDeclaration extends AbstractTypeDeclaration
         this.javassistTypeDeclarationAdapter = new JavassistTypeDeclarationAdapter(ctClass, typeSolver, this);
     }
 
+    /**
+     * Two declarations are equal when they describe the same class of the class pool, even if it was solved twice.
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+
+        JavassistEnumDeclaration that = (JavassistEnumDeclaration) o;
+
+        return ctClass.equals(that.ctClass);
+    }
+
+    /**
+     * Consistent with {@link #equals(Object)}.
+     */
+    @Override
+    public int hashCode() {
+        return ctClass.hashCode();
+    }
+
     @Override
     public AccessSpecifier accessSpecifier() {
         return JavassistFactory.modifiersToAccessLevel(ctClass.getModifiers());

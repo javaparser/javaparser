@@ -48,6 +48,28 @@ public class JavaParserAnnotationDeclaration extends AbstractTypeDeclaration imp
         this.javaParserTypeAdapter = new JavaParserTypeAdapter<>(wrappedNode, typeSolver);
     }
 
+    /**
+     * Two declarations are equal when they have the same qualified name. Comparing the wrapped nodes is not enough:
+     * two annotations of different packages can have the same source code.
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+
+        JavaParserAnnotationDeclaration that = (JavaParserAnnotationDeclaration) o;
+
+        return getQualifiedName().equals(that.getQualifiedName());
+    }
+
+    /**
+     * Consistent with {@link #equals(Object)}.
+     */
+    @Override
+    public int hashCode() {
+        return getQualifiedName().hashCode();
+    }
+
     @Override
     public List<ResolvedReferenceType> getAncestors(boolean acceptIncompleteList) {
         List<ResolvedReferenceType> ancestors = new ArrayList<>();
