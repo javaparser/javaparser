@@ -149,10 +149,24 @@ public class Position implements Comparable<Position> {
      */
     public boolean isAfter(Position otherPosition) {
         assertNotNull(otherPosition);
+        if (line != otherPosition.line) {
+            if (line == Position.ABSOLUTE_END_LINE) {
+                return true;
+            }
+            if (otherPosition.line == Position.ABSOLUTE_END_LINE) {
+                return false;
+            }
+            if (line == Position.ABSOLUTE_BEGIN_LINE) {
+                return false;
+            }
+            if (otherPosition.line == Position.ABSOLUTE_BEGIN_LINE) {
+                return true;
+            }
+        }
         if (line == otherPosition.line) {
             return column > otherPosition.column;
         }
-        return line > otherPosition.line || otherPosition.line == Position.ABSOLUTE_BEGIN_LINE;
+        return line > otherPosition.line;
     }
 
     public boolean isAfterOrEqual(Position otherPosition) {
@@ -165,10 +179,24 @@ public class Position implements Comparable<Position> {
      */
     public boolean isBefore(Position otherPosition) {
         assertNotNull(otherPosition);
+        if (line != otherPosition.line) {
+            if (line == Position.ABSOLUTE_BEGIN_LINE) {
+                return true;
+            }
+            if (otherPosition.line == Position.ABSOLUTE_BEGIN_LINE) {
+                return false;
+            }
+            if (line == Position.ABSOLUTE_END_LINE) {
+                return false;
+            }
+            if (otherPosition.line == Position.ABSOLUTE_END_LINE) {
+                return true;
+            }
+        }
         if (line == otherPosition.line) {
             return column < otherPosition.column;
         }
-        return line < otherPosition.line || otherPosition.line == Position.ABSOLUTE_END_LINE;
+        return line < otherPosition.line;
     }
 
     public boolean isBeforeOrEqual(Position otherPosition) {
