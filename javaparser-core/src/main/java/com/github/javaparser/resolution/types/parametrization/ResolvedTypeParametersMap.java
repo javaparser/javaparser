@@ -131,7 +131,7 @@ public class ResolvedTypeParametersMap {
     }
 
     public ResolvedType replaceAll(ResolvedType type) {
-        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new LinkedHashMap<>();
         for (ResolvedTypeParameterDeclaration typeParameterDeclaration : this.nameToDeclaration.values()) {
             type = type.replaceTypeVariables(
                     typeParameterDeclaration, getValue(typeParameterDeclaration), inferredTypes);

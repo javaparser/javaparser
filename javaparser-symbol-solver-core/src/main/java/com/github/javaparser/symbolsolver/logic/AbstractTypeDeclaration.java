@@ -33,6 +33,7 @@ import com.github.javaparser.utils.Pair;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -51,7 +52,7 @@ public abstract class AbstractTypeDeclaration implements ResolvedReferenceTypeDe
      */
     @Override
     public final Set<MethodUsage> getAllMethods() {
-        Set<MethodUsage> methods = new HashSet<>();
+        Set<MethodUsage> methods = new LinkedHashSet<>();
 
         Set<String> methodsSignatures = new HashSet<>();
 

@@ -26,7 +26,7 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import com.github.javaparser.symbolsolver.resolution.typeinference.TypeHelper;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 
 public class ReferenceConditionalExprHandler implements ConditionalExprHandler {
     ResolvedType thenExpr;
@@ -57,7 +57,7 @@ public class ReferenceConditionalExprHandler implements ConditionalExprHandler {
         if (elseExpr.isNull()) {
             return thenExpr;
         }
-        return LeastUpperBoundLogic.of(typeSolver).lub(new HashSet<>(Arrays.asList(thenExpr, elseExpr)));
+        return LeastUpperBoundLogic.of(typeSolver).lub(new LinkedHashSet<>(Arrays.asList(thenExpr, elseExpr)));
     }
 
     /**

@@ -165,7 +165,7 @@ public class MethodUsage implements ResolvedTypeParametrized {
                 returnType,
                 exceptionTypes,
                 typeParametersMap.toBuilder().setValue(typeParameter, type).build());
-        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new LinkedHashMap<>();
         for (int i = 0; i < paramTypes.size(); i++) {
             ResolvedType originalParamType = paramTypes.get(i);
             ResolvedType newParamType = originalParamType.replaceTypeVariables(typeParameter, type, inferredTypes);

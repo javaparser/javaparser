@@ -423,7 +423,7 @@ public abstract class ResolvedReferenceType
      * that have been overwritten. The methods of the ancestors that cannot be resolved are missing from it.
      */
     public List<ResolvedMethodDeclaration> getAllMethods() {
-        return getAllMethods(new HashSet<>());
+        return getAllMethods(new LinkedHashSet<>());
     }
 
     // Guard against infinite recursion caused by self-referential generic types (e.g. Builder<B extends Builder<B>>)
@@ -484,7 +484,7 @@ public abstract class ResolvedReferenceType
      * missing from them.
      */
     public List<ResolvedFieldDeclaration> getAllFieldsVisibleToInheritors() {
-        return getAllFieldsVisibleToInheritors(new HashSet<>());
+        return getAllFieldsVisibleToInheritors(new LinkedHashSet<>());
     }
 
     // Guard against infinite recursion caused by self-referential generic types (e.g. Builder<B extends Builder<B>>)

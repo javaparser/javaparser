@@ -231,7 +231,7 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
     public Set<ResolvedReferenceTypeDeclaration> internalTypes() {
         return findMembersOfKind(TypeDeclaration.class).stream()
                 .map(typeMember -> JavaParserFacade.get(typeSolver).getTypeDeclaration(typeMember))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Override

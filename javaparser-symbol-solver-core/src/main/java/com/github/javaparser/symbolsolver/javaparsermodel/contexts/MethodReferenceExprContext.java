@@ -201,7 +201,7 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
                 List<ResolvedType> resolvedTypes = new ArrayList<>();
                 for (ResolvedType lambdaType : functionalMethod.get().getParamTypes()) {
                     // Replace parameter from declarator
-                    Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+                    Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new LinkedHashMap<>();
                     if (lambdaType.isReferenceType()) {
                         for (com.github.javaparser.utils.Pair<ResolvedTypeParameterDeclaration, ResolvedType> entry :
                                 lambdaType.asReferenceType().getTypeParametersMap()) {
@@ -236,7 +236,7 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
                     List<ResolvedType> resolvedTypes = new ArrayList<>();
                     for (ResolvedType lambdaType : functionalMethod.get().getParamTypes()) {
                         // Replace parameter from declarator
-                        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+                        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new LinkedHashMap<>();
                         if (lambdaType.isReferenceType()) {
                             for (com.github.javaparser.utils.Pair<ResolvedTypeParameterDeclaration, ResolvedType>
                                     entry : lambdaType.asReferenceType().getTypeParametersMap()) {

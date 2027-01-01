@@ -176,7 +176,7 @@ public class MethodTypeArguments {
                 return;
             }
             lowerBounds
-                    .computeIfAbsent(expectedType.asTypeParameter(), k -> new HashSet<>())
+                    .computeIfAbsent(expectedType.asTypeParameter(), k -> new LinkedHashSet<>())
                     .add(type);
         } else if (expectedType.isArray()) {
             // Issue 2258 : NullType must not fail this search
@@ -282,7 +282,7 @@ public class MethodTypeArguments {
     private Set<ResolvedType> withoutUninferredTypes(Set<ResolvedType> types) {
         Set<ResolvedType> inferredTypes = types.stream()
                 .filter(type -> !type.isTypeVariable() || isInScope(type))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         return inferredTypes.isEmpty() ? types : inferredTypes;
     }
 
