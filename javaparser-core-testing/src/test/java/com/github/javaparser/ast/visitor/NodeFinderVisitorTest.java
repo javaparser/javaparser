@@ -107,6 +107,23 @@ class NodeFinderVisitorTest {
         assertEquals(enumDeclaration, localFinder.getSelectedNode());
     }
 
+    @Test
+    void testCreatingAnotherFinderDoesNotReplaceThePredicate() {
+        CompilationUnit cu = parser.parse("class X { void f() { } }");
+        ClassOrInterfaceDeclaration cid =
+                cu.findFirst(ClassOrInterfaceDeclaration.class).get();
+        MethodDeclaration md = cu.findFirst(MethodDeclaration.class).get();
+        // Both finders exist before the first one is used
+        NodeFinderVisitor classFinder = new NodeFinderVisitor((n, r) -> n == cid);
+        NodeFinderVisitor methodFinder = new NodeFinderVisitor((n, r) -> n == md);
+
+        cu.accept(classFinder, range(1, 1));
+        cu.accept(methodFinder, range(1, 1));
+
+        assertSame(cid, classFinder.getSelectedNode());
+        assertSame(md, methodFinder.getSelectedNode());
+    }
+
     private Range range(int line, int length) {
         return range(line, 1, length);
     }
