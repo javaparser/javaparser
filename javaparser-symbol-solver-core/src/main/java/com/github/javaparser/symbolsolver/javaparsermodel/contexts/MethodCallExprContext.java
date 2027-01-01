@@ -47,13 +47,15 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.LazyType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.*;
+import com.github.javaparser.symbolsolver.core.resolution.TypeVariableResolutionCapability;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
-import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
+import com.github.javaparser.symbolsolver.resolution.typeinference.MethodTypeArguments;
 import com.github.javaparser.utils.Pair;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
 
@@ -106,7 +108,8 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                     if (m.isSolved()) {
                         MethodUsage methodUsage = new MethodUsage(m.getCorrespondingDeclaration());
                         methodUsage = resolveMethodTypeParametersFromExplicitList(typeSolver, methodUsage);
-                        methodUsage = resolveMethodTypeParameters(methodUsage, argumentsTypes);
+                        methodUsage =
+                                new MethodTypeArguments(typeSolver, wrappedNode).infer(methodUsage, argumentsTypes);
                         // Phase 2 (JLS §15.12.2.7): infer remaining type variables from poly
                         // expression arguments (method/constructor references).
                         methodUsage = inferTypeVariablesFromPolyExpressionArguments(methodUsage, argumentsTypes);
@@ -154,8 +157,13 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             // member the enclosing scopes still apply -- including that file's static imports. See
             // solveMethod for why this starts at the enclosing type rather than at the parent context, and for
             // why an unqualified clone() in an interface still resolves here.
-            ref = JavaParserFactory.getContext(enclosingTypeOf(wrappedNode), typeSolver)
-                    .solveMethodAsUsage(name, argumentsTypes);
+            SymbolReference<ResolvedMethodDeclaration> method = JavaParserFactory.getContext(
+                            enclosingTypeOf(wrappedNode), typeSolver)
+                    .solveMethod(name, argumentsTypes, false);
+            if (method.isSolved()) {
+                ref = Optional.of(((TypeVariableResolutionCapability) method.getCorrespondingDeclaration())
+                        .resolveTypeVariables(this, argumentsTypes));
+            }
         }
         return ref;
     }
@@ -289,8 +297,16 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                 MethodResolutionLogic.inferTypes(argumentsTypes.get(i), parameterType, derivedValues);
             }
 
+            ResolvedMethodDeclaration calledMethod = methodUsage.getDeclaration();
+            Set<String> typeParameters = Stream.of(calledMethod, calledMethod.declaringType())
+                    .flatMap(declaration -> declaration.getTypeParameters().stream())
+                    .map(ResolvedTypeParameterDeclaration::getQualifiedName)
+                    .collect(Collectors.toSet());
             for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> entry : derivedValues.entrySet()) {
-                methodUsage = methodUsage.replaceTypeParameter(entry.getKey(), entry.getValue());
+                // The type variables of the caller, which an argument may contain, are not to be inferred
+                if (typeParameters.contains(entry.getKey().getQualifiedName())) {
+                    methodUsage = methodUsage.replaceTypeParameter(entry.getKey(), entry.getValue());
+                }
             }
 
             // Phase 2 (JLS §15.12.2.7): infer remaining type variables from poly-expression
@@ -364,7 +380,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                 ? methodUsage.getDeclaration().getNumberOfParams() - 1
                 : methodUsage.getDeclaration().getNumberOfParams();
 
-        Map<ResolvedTypeParameterDeclaration, ResolvedType> polyDerivedValues = new HashMap<>();
+        MethodTypeArguments typeArguments = new MethodTypeArguments(typeSolver, wrappedNode);
 
         for (int i = 0; i < Math.min(paramCount, Math.min(argumentsTypes.size(), callArgs.size())); i++) {
             // Identify poly-expression arguments directly from the AST: in solveMethodAsUsage,
@@ -402,7 +418,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                 continue;
             }
 
-            // Unwrap a bounded wildcard on the SAM return type so that matchTypeParameters can
+            // Unwrap a bounded wildcard on the SAM return type so that MethodTypeArguments#match can
             // bind the inner type variable.  E.g. "? extends K" → "K", "? super K" → "K".
             ResolvedType samReturnEffective = samReturnType;
             if (samReturnType.isWildcard() && samReturnType.asWildcard().isBounded()) {
@@ -446,333 +462,13 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
 
             // Match the effective SAM return type against the actual return type to derive bindings
             try {
-                matchTypeParameters(samReturnEffective, actualReturnType, polyDerivedValues);
+                typeArguments.match(samReturnEffective, actualReturnType);
             } catch (Exception e) {
                 // Mismatch or unsupported combination — skip this argument
             }
         }
 
-        for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> entry : polyDerivedValues.entrySet()) {
-            methodUsage = methodUsage.replaceTypeParameter(entry.getKey(), entry.getValue());
-        }
-        return methodUsage;
-    }
-
-    private MethodUsage resolveMethodTypeParameters(MethodUsage methodUsage, List<ResolvedType> actualParamTypes) {
-        Map<ResolvedTypeParameterDeclaration, ResolvedType> matchedTypeParameters = new HashMap<>();
-
-        if (methodUsage.getDeclaration().hasVariadicParameter()) {
-            if (actualParamTypes.size() == methodUsage.getDeclaration().getNumberOfParams()) {
-                // the varargs parameter is an Array, so extract the inner type
-                ResolvedType expectedType = methodUsage
-                        .getDeclaration()
-                        .getLastParam()
-                        .getType()
-                        .asArrayType()
-                        .getComponentType();
-                // the varargs corresponding type can be either T or Array<T>
-                // for example
-                // Arrays.aslist(int[]{1}) must returns List<int[]>
-                // but Arrays.aslist(String[]{""}) must returns List<String>
-                // Arrays.asList() accept generic type T. Since Java generics work only on
-                // reference types (object types), not on primitives, and int[] is an object
-                // then Arrays.aslist(int[]{1}) returns List<int[]>
-                ResolvedType lastActualParamType = actualParamTypes.get(actualParamTypes.size() - 1);
-                ResolvedType actualType = lastActualParamType;
-                if (lastActualParamType.isArray()) {
-                    ResolvedType componentType =
-                            lastActualParamType.asArrayType().getComponentType();
-                    // in cases where, the expected type is assignable by the actual reference type of the array
-                    // (Files.newInputStream(path, options) and options is a variadic argument of type OpenOption)
-                    // or the expected type is a generic type (Arrays.asList(T... a)) and the component type of the
-                    // array type is a reference type
-                    // or the expected type is not a generic (IntStream.of(int... values)) and the component type is not
-                    // a reference type
-                    // then the actual type is the component type (in the example above 'int')
-                    if ((componentType.isReferenceType() && ResolvedTypeVariable.class.isInstance(expectedType))
-                            || (!componentType.isReferenceType()
-                                    && !ResolvedTypeVariable.class.isInstance(expectedType))
-                            || (componentType.isReferenceType() && expectedType.isAssignableBy(componentType))) {
-                        actualType = lastActualParamType.asArrayType().getComponentType();
-                    }
-                }
-                if (!expectedType.isAssignableBy(actualType)) {
-                    for (ResolvedTypeParameterDeclaration tp :
-                            methodUsage.getDeclaration().getTypeParameters()) {
-                        expectedType = MethodResolutionLogic.replaceTypeParam(expectedType, tp, typeSolver);
-                    }
-                }
-                if (!expectedType.isAssignableBy(actualType)) {
-                    // ok, then it needs to be wrapped
-                    throw new UnsupportedOperationException(String.format(
-                            "Unable to resolve the type typeParametersValues in a MethodUsage. Expected type: %s, Actual type: %s. Method Declaration: %s. MethodUsage: %s",
-                            expectedType, actualType, methodUsage.getDeclaration(), methodUsage));
-                }
-                // match only the varargs type
-                matchTypeParameters(expectedType, actualType, matchedTypeParameters);
-            } else if (methodUsage.getDeclaration().getNumberOfParams() == 1) {
-                // In this case the method declares only one parameter which is a variadic parameter.
-                // At this stage we can consider that the actual parameters all have the same type.
-                ResolvedType expectedType = methodUsage
-                        .getDeclaration()
-                        .getLastParam()
-                        .getType()
-                        .asArrayType()
-                        .getComponentType();
-                // the varargs corresponding type can not be an Array<T> because of the assumption
-                // ResolvedType actualType = new ResolvedArrayType(actualParamTypes.get(actualParamTypes.size() - 1));
-                // It is possible that the method is called with no arguments, in which case we can't get any further
-                // type information about the parameters
-                if (actualParamTypes.isEmpty()) {
-                    return methodUsage;
-                }
-                ResolvedType actualType = actualParamTypes.get(actualParamTypes.size() - 1);
-                if (!expectedType.isAssignableBy(actualType)) {
-                    throw new UnsupportedOperationException(String.format(
-                            "Unable to resolve the type typeParametersValues in a MethodUsage. Expected type: %s, Actual type: %s. Method Declaration: %s. MethodUsage: %s",
-                            expectedType, actualType, methodUsage.getDeclaration(), methodUsage));
-                }
-                matchTypeParameters(expectedType, actualType, matchedTypeParameters);
-                return replaceTypeParameter(methodUsage, matchedTypeParameters);
-            } else {
-                return methodUsage;
-            }
-        }
-
-        int until = methodUsage.getDeclaration().hasVariadicParameter()
-                ? actualParamTypes.size() - 1
-                : actualParamTypes.size();
-
-        for (int i = 0; i < until; i++) {
-            ResolvedType expectedType = methodUsage.getParamType(i);
-            ResolvedType actualType = actualParamTypes.get(i);
-            matchTypeParameters(expectedType, actualType, matchedTypeParameters);
-        }
-        methodUsage = replaceTypeParameter(methodUsage, matchedTypeParameters);
-        return methodUsage;
-    }
-
-    /*
-     * Replace formal type parameter (e.g. T) by actual type argument
-     * If there is more than one actual type argument for a formal type parameter
-     * then the type parameter list is reduced using LUB fonction.
-     */
-    private MethodUsage replaceTypeParameter(
-            MethodUsage methodUsage, Map<ResolvedTypeParameterDeclaration, ResolvedType> matchedTypeParameters) {
-        // first group all resolved types by type variable
-        Map<String, Set<ResolvedType>> resolvedTypesByTypeVariable =
-                groupResolvedTypeByTypeVariable(matchedTypeParameters);
-        // then reduce the list of resolved types with the least upper bound logic
-        Map<String, ResolvedType> reducedResolvedTypesByTypeVariable =
-                reduceResolvedTypesByTypeVariable(resolvedTypesByTypeVariable);
-        // then replace resolved type by the reduced type for each type variable
-        convertTypesParameters(matchedTypeParameters, reducedResolvedTypesByTypeVariable);
-        // finally replace type parameters
-        for (ResolvedTypeParameterDeclaration tp : matchedTypeParameters.keySet()) {
-            methodUsage = methodUsage.replaceTypeParameter(tp, matchedTypeParameters.get(tp));
-        }
-        return methodUsage;
-    }
-
-    /*
-     * Update the matchedTypeParameters map from the types in reducedResolvedTypesByTypeVariable map.
-     */
-    private void convertTypesParameters(
-            Map<ResolvedTypeParameterDeclaration, ResolvedType> matchedTypeParameters,
-            Map<String, ResolvedType> reducedResolvedTypesByTypeVariable) {
-        for (ResolvedTypeParameterDeclaration tp : matchedTypeParameters.keySet()) {
-            String typeParameterName = tp.getName();
-            boolean replacement = reducedResolvedTypesByTypeVariable.keySet().contains(typeParameterName);
-            if (replacement) {
-                matchedTypeParameters.put(tp, reducedResolvedTypesByTypeVariable.get(typeParameterName));
-            }
-        }
-    }
-
-    /*
-     * Group resolved type by the variable type. For example in Map.of("k0", 0, "k1",
-     * 1D) which is solved as static <K, V> Map<K, V> of(K k1, V v1, K k2, V v2)
-     * the type variable named V that represents the type of the first and fourth parameter
-     * must reference v1 (Integer type) and v2 (Double type).
-     */
-    private Map<String, Set<ResolvedType>> groupResolvedTypeByTypeVariable(
-            Map<ResolvedTypeParameterDeclaration, ResolvedType> typeParameters) {
-        Map<String, Set<ResolvedType>> resolvedTypesByTypeVariable = new HashMap<>();
-        for (ResolvedTypeParameterDeclaration tp : typeParameters.keySet()) {
-            String typeParameterName = tp.getName();
-            boolean alreadyCollected = resolvedTypesByTypeVariable.keySet().contains(typeParameterName);
-            if (!alreadyCollected) {
-                Set<ResolvedType> resolvedTypes = findResolvedTypesByTypeVariable(typeParameterName, typeParameters);
-                resolvedTypesByTypeVariable.put(typeParameterName, resolvedTypes);
-            }
-        }
-        return resolvedTypesByTypeVariable;
-    }
-
-    /*
-     * Collect all resolved type from a type variable name
-     */
-    private Set<ResolvedType> findResolvedTypesByTypeVariable(
-            String typeVariableName, Map<ResolvedTypeParameterDeclaration, ResolvedType> typeParameters) {
-        return typeParameters.keySet().stream()
-                .filter(resolvedTypeParameterDeclaration ->
-                        resolvedTypeParameterDeclaration.getName().equals(typeVariableName))
-                .map(resolvedTypeParameterDeclaration -> typeParameters.get(resolvedTypeParameterDeclaration))
-                .collect(Collectors.toSet());
-    }
-
-    /*
-     * Reduce all set of resolved type with LUB
-     */
-    private Map<String, ResolvedType> reduceResolvedTypesByTypeVariable(Map<String, Set<ResolvedType>> typeParameters) {
-        Map<String, ResolvedType> reducedResolvedTypesList = new HashMap<>();
-        for (String typeParameterName : typeParameters.keySet()) {
-            ResolvedType type = reduceResolvedTypesWithLub(typeParameters.get(typeParameterName));
-            reducedResolvedTypesList.put(typeParameterName, type);
-        }
-        return reducedResolvedTypesList;
-    }
-
-    private ResolvedType reduceResolvedTypesWithLub(Set<ResolvedType> resolvedTypes) {
-        return LeastUpperBoundLogic.of(typeSolver).lub(resolvedTypes);
-    }
-
-    /**
-     * Attempts to match the formal type parameter {@code expectedType} against the actual argument
-     * type {@code actualType}, recording any resolved type-variable bindings in
-     * {@code matchedTypeParameters}.
-     *
-     * <p>Supported cases for {@code expectedType}:
-     * <ul>
-     *   <li><b>Type variable</b> – binds the actual type to the variable after boxing primitives and
-     *       replacing {@code null} with {@code Object}.
-     *       When {@code actualType} is a wildcard (e.g. the intermediate accumulation type {@code ?}
-     *       in {@code Collector<T, ?, R>}), capture-conversion rules apply: a bounded wildcard
-     *       ({@code ? extends Foo} or {@code ? super Foo}) contributes its declared bound as the
-     *       inferred type; an unbounded wildcard {@code ?} carries no type information and is
-     *       skipped. A type variable matched against itself carries no type information either
-     *       and is skipped.</li>
-     *   <li><b>Array</b> – recurses on the component type (null actual types pass through as-is,
-     *       see issue #2258).</li>
-     *   <li><b>Reference type</b> – recurses on each type argument when the actual type also
-     *       carries type arguments.</li>
-     *   <li><b>Primitive or wildcard</b> – no binding needed; returns immediately.</li>
-     * </ul>
-     *
-     * @param expectedType          formal parameter type, possibly containing type variables
-     * @param actualType            actual argument type at the call site
-     * @param matchedTypeParameters accumulator map from type-variable declarations to inferred types
-     * @throws UnsupportedOperationException if an unrecognised type combination is encountered
-     */
-    private void matchTypeParameters(
-            ResolvedType expectedType,
-            ResolvedType actualType,
-            Map<ResolvedTypeParameterDeclaration, ResolvedType> matchedTypeParameters) {
-        if (expectedType.isTypeVariable()) {
-            ResolvedType type = actualType;
-            // in case of primitive type, the expected type must be compared with the boxed type of the actual type
-            if (type.isPrimitive()) {
-                ResolvedReferenceTypeDeclaration resolvedTypedeclaration =
-                        typeSolver.solveType(type.asPrimitive().getBoxTypeQName());
-                type = new ReferenceTypeImpl(resolvedTypedeclaration);
-            }
-            /*
-             * "a value of the null type (the null reference is the only such value) may be assigned to any reference type, resulting in a null reference of that type"
-             * https://docs.oracle.com/javase/specs/jls/se15/html/jls-5.html#jls-5.2
-             */
-            if (type.isNull()) {
-                ResolvedReferenceTypeDeclaration resolvedTypedeclaration = typeSolver.getSolvedJavaLangObject();
-                type = new ReferenceTypeImpl(resolvedTypedeclaration);
-            }
-            // When the actual type is a wildcard (e.g. '?' in Collector<T, ?, R>), apply capture
-            // conversion: use the declared bound for bounded wildcards, and skip unbounded ones
-            // since no concrete type can be inferred from '?' alone (issue #3751).
-            if (type.isWildcard()) {
-                ResolvedWildcard wildcard = type.asWildcard();
-                if (wildcard.isBounded()) {
-                    matchedTypeParameters.put(expectedType.asTypeParameter(), wildcard.getBoundedType());
-                }
-                return;
-            }
-            if (!type.isTypeVariable() && !type.isReferenceType() && !type.isArray()) {
-                throw new UnsupportedOperationException(type.getClass().getCanonicalName());
-            }
-            // A type variable matched against itself carries no information. This happens when a
-            // method reference argument is typed without solving lambdas: it then gets the formal
-            // parameter type of the very method being resolved (e.g. Function<R, RR>). Recording
-            // R -> R would make the least upper bound of R's candidates undefined (issue #4625).
-            if (type.isTypeVariable()
-                    && type.asTypeParameter()
-                            .getQualifiedName()
-                            .equals(expectedType.asTypeParameter().getQualifiedName())) {
-                return;
-            }
-            matchedTypeParameters.put(expectedType.asTypeParameter(), type);
-        } else if (expectedType.isArray()) {
-            // Issue 2258 : NullType must not fail this search
-            if (!(actualType.isArray() || actualType.isNull())) {
-                throw new UnsupportedOperationException(actualType.getClass().getCanonicalName());
-            }
-            matchTypeParameters(
-                    expectedType.asArrayType().getComponentType(),
-                    actualType.isNull() ? actualType : actualType.asArrayType().getComponentType(),
-                    matchedTypeParameters);
-        } else if (expectedType.isReferenceType()) {
-            // avoid cases where the actual type has no type parameters but the expected one has. Such as: "classX
-            // extends classY<Integer>"
-            if (actualType.isReferenceType()
-                    && actualType.asReferenceType().typeParametersValues().size() > 0) {
-                // Type arguments only correspond position by position on the same generic type: a
-                // subtype such as "class Sub<X> extends HashMap<String, X>" is first viewed as its
-                // HashMap<String, X> ancestor.
-                Optional<ResolvedReferenceType> actualAsExpected = asAncestor(
-                        actualType.asReferenceType(),
-                        expectedType.asReferenceType().getQualifiedName());
-                List<ResolvedType> expectedTypeArguments =
-                        expectedType.asReferenceType().typeParametersValues();
-                List<ResolvedType> actualTypeArguments = actualAsExpected
-                        .map(ResolvedReferenceType::typeParametersValues)
-                        .orElse(Collections.emptyList());
-                // no such ancestor, or a raw one as in "class Sub<X> extends HashMap"
-                if (actualTypeArguments.size() != expectedTypeArguments.size()) {
-                    return;
-                }
-                for (int i = 0; i < expectedTypeArguments.size(); i++) {
-                    matchTypeParameters(
-                            expectedTypeArguments.get(i), actualTypeArguments.get(i), matchedTypeParameters);
-                }
-            }
-        } else if (expectedType.isPrimitive()) {
-            // nothing to do
-        } else if (expectedType.isWildcard()) {
-            // A type argument S matched against "? extends B" means S <: B, so the type variables
-            // of B can be inferred from S (e.g. Supplier<Mono<String>> against
-            // Supplier<? extends Mono<? extends T>> gives T = String, issue #4831).
-            if (expectedType.asWildcard().isExtends()) {
-                ResolvedType actualBound = actualType;
-                if (actualType.isWildcard()) {
-                    if (!actualType.asWildcard().isExtends()) {
-                        return;
-                    }
-                    actualBound = actualType.asWildcard().getBoundedType();
-                }
-                matchTypeParameters(expectedType.asWildcard().getBoundedType(), actualBound, matchedTypeParameters);
-            }
-        } else {
-            throw new UnsupportedOperationException(expectedType.getClass().getCanonicalName());
-        }
-    }
-
-    /*
-     * Returns the given type, or its ancestor, whose qualified name is the given one.
-     */
-    private Optional<ResolvedReferenceType> asAncestor(ResolvedReferenceType type, String qualifiedName) {
-        if (type.getQualifiedName().equals(qualifiedName)) {
-            return Optional.of(type);
-        }
-        return type.getAllAncestors().stream()
-                .filter(ancestor -> ancestor.getQualifiedName().equals(qualifiedName))
-                .findFirst();
+        return typeArguments.applyTo(methodUsage);
     }
 
     private Optional<MethodUsage> solveMethodAsUsage(

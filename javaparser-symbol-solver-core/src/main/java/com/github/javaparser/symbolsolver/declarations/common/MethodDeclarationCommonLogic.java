@@ -25,11 +25,11 @@ import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
-import com.github.javaparser.resolution.declarations.ResolvedParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
-import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.AbstractJavaParserContext;
+import com.github.javaparser.symbolsolver.resolution.typeinference.MethodTypeArguments;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -56,31 +56,8 @@ public class MethodDeclarationCommonLogic {
             params.add(replaced);
         }
 
-        // We now look at the type parameter for the method which we can derive from the parameter types
-        // and then we replace them in the return type
-        // Map<TypeParameterDeclaration, Type> determinedTypeParameters = new HashMap<>();
-        InferenceContext inferenceContext = new InferenceContext(typeSolver);
-        for (int i = 0; i < methodDeclaration.getNumberOfParams(); i++) {
-            ResolvedParameterDeclaration formalParamDecl = methodDeclaration.getParam(i);
-            ResolvedType formalParamType = formalParamDecl.getType();
-
-            // Don't continue if a vararg parameter is reached and there are no arguments left
-            if (formalParamDecl.isVariadic() && parameterTypes.size() < methodDeclaration.getNumberOfParams()) {
-                break;
-            }
-
-            ResolvedType actualParamType = parameterTypes.get(i);
-
-            if (formalParamDecl.isVariadic() && !actualParamType.isArray()) {
-                formalParamType = formalParamType.asArrayType().getComponentType();
-            }
-
-            inferenceContext.addPair(formalParamType, actualParamType);
-        }
-
-        returnType = inferenceContext.resolve(inferenceContext.addSingle(returnType));
-
-        return new MethodUsage(methodDeclaration, params, returnType);
+        return new MethodTypeArguments(typeSolver, ((AbstractJavaParserContext<?>) context).getWrappedNode())
+                .infer(new MethodUsage(methodDeclaration, params, returnType), parameterTypes);
     }
 
     private ResolvedType replaceTypeParams(ResolvedType type, Context context) {

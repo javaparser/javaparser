@@ -198,7 +198,8 @@ public class JavaParserEnumDeclaration extends AbstractTypeDeclaration
                 return Optional.of(new MethodUsage(new JavaParserEnumDeclaration.ValueOfMethod(this, typeSolver)));
             }
         }
-        return MemberResolutionLogic.solveMethodAsUsageInMembers(this, name, argumentTypes, getContext(), typeSolver);
+        return MemberResolutionLogic.solveMethodAsUsageInMembers(
+                this, name, argumentTypes, invokationContext, typeSolver);
     }
 
     @Override
