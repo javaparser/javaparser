@@ -102,6 +102,8 @@ class UtilsTest {
         assertEquals("abc", screamingToCamelCase("ABC"));
         assertEquals("abcDef", screamingToCamelCase("ABC_DEF"));
         assertEquals("abc", screamingToCamelCase("ABC_"));
+        assertEquals("abcDef", screamingToCamelCase("ABC__DEF"));
+        assertEquals("abc", screamingToCamelCase("_ABC"));
     }
 
     @Test

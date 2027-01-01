@@ -115,7 +115,10 @@ public class Utils {
         StringBuilder sb = new StringBuilder();
         String[] parts = original.toLowerCase(Locale.ROOT).split("_");
         for (int i = 0; i < parts.length; i++) {
-            sb.append(i == 0 ? parts[i] : capitalize(parts[i]));
+            if (parts[i].isEmpty()) {
+                continue;
+            }
+            sb.append(sb.length() == 0 ? parts[i] : capitalize(parts[i]));
         }
         return sb.toString();
     }
