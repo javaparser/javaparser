@@ -158,28 +158,28 @@ public class JavaParserFacade {
 
     public SymbolReference<ResolvedConstructorDeclaration> solve(
             ExplicitConstructorInvocationStmt explicitConstructorInvocationStmt, boolean solveLambdas) {
-        // Constructor invocation must exist within a class (not interface).
-        Optional<ClassOrInterfaceDeclaration> optAncestorClassOrInterfaceNode =
-                explicitConstructorInvocationStmt.findAncestor(ClassOrInterfaceDeclaration.class);
-        if (!optAncestorClassOrInterfaceNode.isPresent()) {
+        // The invocation belongs to a constructor of the closest type, that can be a class, an enum or a record.
+        TypeDeclaration<?> typeNode = explicitConstructorInvocationStmt
+                .findAncestor(TypeDeclaration.class)
+                .orElse(null);
+        if (typeNode == null) {
             return unsolved();
         }
 
-        ClassOrInterfaceDeclaration classOrInterfaceNode = optAncestorClassOrInterfaceNode.get();
-        ResolvedReferenceTypeDeclaration resolvedClassNode = classOrInterfaceNode.resolve();
-        if (!resolvedClassNode.isClass()) {
+        ResolvedReferenceTypeDeclaration resolvedTypeNode = getTypeDeclaration(typeNode);
+        if (resolvedTypeNode.isInterface()) {
             throw new IllegalStateException(
                     "Expected to be a class -- cannot call this() or super() within an interface.");
         }
 
-        ResolvedTypeDeclaration typeDecl = null;
+        ResolvedReferenceTypeDeclaration typeDecl = null;
         if (explicitConstructorInvocationStmt.isThis()) {
             // this()
-            typeDecl = resolvedClassNode.asReferenceType();
-        } else {
+            typeDecl = resolvedTypeNode;
+        } else if (resolvedTypeNode.isClass()) {
             // super()
             Optional<ResolvedReferenceType> superClass =
-                    resolvedClassNode.asClass().getSuperClass();
+                    resolvedTypeNode.asClass().getSuperClass();
             if (superClass.isPresent() && superClass.get().getTypeDeclaration().isPresent()) {
                 typeDecl = superClass.get().getTypeDeclaration().get();
             }
@@ -199,8 +199,8 @@ public class JavaParserFacade {
                 placeholders);
 
         // Determine which constructor is referred to, and return it.
-        SymbolReference<ResolvedConstructorDeclaration> res = ConstructorResolutionLogic.findMostApplicable(
-                ((ResolvedClassDeclaration) typeDecl).getConstructors(), argumentTypes, typeSolver);
+        SymbolReference<ResolvedConstructorDeclaration> res =
+                ConstructorResolutionLogic.findMostApplicable(typeDecl.getConstructors(), argumentTypes, typeSolver);
         for (LambdaArgumentTypePlaceholder placeholder : placeholders) {
             placeholder.setMethod(res);
         }
