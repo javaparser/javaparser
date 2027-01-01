@@ -102,7 +102,8 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
             List<ResolvedType> argumentTypes,
             Context invocationContext,
             List<ResolvedType> typeParameters) {
-        return MemberResolutionLogic.solveMethodAsUsageInMembers(this, name, argumentTypes, getContext(), typeSolver);
+        return MemberResolutionLogic.solveMethodAsUsageInMembers(
+                this, name, argumentTypes, invocationContext, typeSolver);
     }
 
     @Override

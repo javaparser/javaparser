@@ -278,7 +278,7 @@ public class JavaParserInterfaceDeclaration extends AbstractTypeDeclaration
             List<ResolvedType> typeParameters) {
         // typeParameters are the type arguments of the receiver, which select among overloads as in solveMethod
         return MemberResolutionLogic.solveMethodAsUsageInMembers(
-                this, name, argumentTypes, getContext(), typeParameters, typeSolver);
+                this, name, argumentTypes, invocationContext, typeParameters, typeSolver);
     }
 
     @Override
