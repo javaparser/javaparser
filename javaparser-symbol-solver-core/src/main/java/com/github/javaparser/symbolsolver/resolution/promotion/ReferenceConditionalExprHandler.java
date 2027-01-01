@@ -24,6 +24,7 @@ import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.promotion.ConditionalExprHandler;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
+import com.github.javaparser.symbolsolver.resolution.typeinference.TypeHelper;
 import java.util.Arrays;
 import java.util.HashSet;
 
@@ -37,13 +38,13 @@ public class ReferenceConditionalExprHandler implements ConditionalExprHandler {
     }
 
     /**
-     * @param typeSolver used to solve java.lang.Object, the lub of an interface and a type not implementing it, may
-     *     be null
+     * @param typeSolver used to solve java.lang.Object, the lub of an interface and a type not implementing it, and the
+     *     boxed type of a primitive operand, may be null
      */
     public ReferenceConditionalExprHandler(ResolvedType thenExpr, ResolvedType elseExpr, TypeSolver typeSolver) {
-        this.thenExpr = thenExpr;
-        this.elseExpr = elseExpr;
         this.typeSolver = typeSolver;
+        this.thenExpr = boxed(thenExpr);
+        this.elseExpr = boxed(elseExpr);
     }
 
     @Override
@@ -57,5 +58,13 @@ public class ReferenceConditionalExprHandler implements ConditionalExprHandler {
             return thenExpr;
         }
         return LeastUpperBoundLogic.of(typeSolver).lub(new HashSet<>(Arrays.asList(thenExpr, elseExpr)));
+    }
+
+    /**
+     * Applies boxing conversion to a primitive operand (JLS 15.25): the lub is only defined for reference types, and a
+     * primitive type has no supertype.
+     */
+    private ResolvedType boxed(ResolvedType type) {
+        return type.isPrimitive() && typeSolver != null ? TypeHelper.toBoxedType(type.asPrimitive(), typeSolver) : type;
     }
 }

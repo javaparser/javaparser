@@ -47,18 +47,36 @@ public class ConditionalExprResolver {
      */
     public static ConditionalExprHandler getConditionExprHandler(
             ResolvedType thenExpr, ResolvedType elseExpr, TypeSolver typeSolver) {
-        // boolean conditional expressions
-        if (!thenExpr.isNull()
-                && !elseExpr.isNull()
-                && thenExpr.isAssignableBy(TYPE_BOOLEAN)
-                && elseExpr.isAssignableBy(TYPE_BOOLEAN)) {
-            return new BooleanConditionalExprHandler(thenExpr, elseExpr);
-            // numeric conditional expressions
+        // the null type is neither a boolean nor a numeric type
+        if (thenExpr.isNull() || elseExpr.isNull()) {
+            return new ReferenceConditionalExprHandler(thenExpr, elseExpr, typeSolver);
         }
-        if (thenExpr.isNumericType() && elseExpr.isNumericType()) {
-            return new NumericConditionalExprHandler(thenExpr, elseExpr);
+        ResolvedType thenType = upperBound(thenExpr);
+        ResolvedType elseType = upperBound(elseExpr);
+        // boolean conditional expressions: both types are boolean or Boolean
+        if (TYPE_BOOLEAN.isAssignableBy(thenType) && TYPE_BOOLEAN.isAssignableBy(elseType)) {
+            return new BooleanConditionalExprHandler(thenType, elseType);
+        }
+        // numeric conditional expressions
+        if (thenType.isNumericType() && elseType.isNumericType()) {
+            return new NumericConditionalExprHandler(thenType, elseType);
         }
         // reference conditional expressions
-        return new ReferenceConditionalExprHandler(thenExpr, elseExpr, typeSolver);
+        return new ReferenceConditionalExprHandler(thenType, elseType, typeSolver);
+    }
+
+    /**
+     * Returns the type of the values of an operand whose type is only known by its bound: the parameter of a lambda
+     * expression, or a call that returns a wildcard, such as {@code supplier.get()} on a
+     * {@code Supplier<? extends Integer>}, whose values are integers. Any other type is returned unchanged.
+     */
+    private static ResolvedType upperBound(ResolvedType type) {
+        if (type.isConstraint()) {
+            return type.asConstraintType().getBound();
+        }
+        if (type.isWildcard() && type.asWildcard().isExtends()) {
+            return type.asWildcard().getBoundedType();
+        }
+        return type;
     }
 }

@@ -127,6 +127,15 @@ public class LeastUpperBoundLogic {
             return componentLub == null ? null : new ResolvedArrayType(componentLub);
         }
 
+        // X is the lub of X and Y when Y extends X. Erasing the supertypes, as specified below, would lose the type
+        // variable and return the erasure of its bound: javac keeps it. A type variable bounded by another one has no
+        // other bound (JLS 4.4), so the first shared type variable is a subtype of all the other shared supertypes.
+        List<ResolvedType> sharedTypeVariables =
+                intersection(resolvedTypes.stream().map(this::typeVariables).collect(Collectors.toList()));
+        if (!sharedTypeVariables.isEmpty()) {
+            return sharedTypeVariables.get(0);
+        }
+
         // can we have primitive types?
 
         //
@@ -273,6 +282,23 @@ public class LeastUpperBoundLogic {
             }
         }
         return erasedBest;
+    }
+
+    /*
+     * The type variables among the supertypes of the type, from the most specific one: Y then X when the type is Y and Y
+     * extends X. Empty if the type is not a type variable.
+     */
+    private Set<ResolvedType> typeVariables(ResolvedType type) {
+        Set<ResolvedType> typeVariables = new LinkedHashSet<>();
+        ResolvedType concreteType = concreteType(type);
+        if (concreteType.isTypeVariable()) {
+            typeVariables.add(concreteType);
+            concreteType
+                    .asTypeParameter()
+                    .getBounds()
+                    .forEach(bound -> typeVariables.addAll(typeVariables(bound.getType())));
+        }
+        return typeVariables;
     }
 
     /*

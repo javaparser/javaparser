@@ -491,6 +491,15 @@ class LeastUpperBoundTest {
     }
 
     @Test
+    void lub_of_type_variables_bounded_by_the_same_type_variable() {
+        List<ResolvedType> types = declaredMethodParameterTypes(
+                "class Test { <X, Y extends X, Z extends X, W extends Z> void m(Y y, W w, X x) {} }");
+        // strictly, JLS 4.10.4 gives Object, the erasure of X: X is the lub computed by javac
+        ResolvedType lub = leastUpperBound(types.get(0), types.get(1));
+        assertEquals(types.get(2), lub);
+    }
+
+    @Test
     void lub_of_type_variable_with_several_bounds() {
         List<ResolvedType> types = declaredMethodParameterTypes(
                 "class A { <T extends Runnable & Comparable<T>> void m(T t, String s) {} }");
