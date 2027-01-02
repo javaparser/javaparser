@@ -51,6 +51,19 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
         super(wrappedNode, typeSolver);
     }
 
+    /**
+     * The position of the given node. Two identical statements of a block are equal, but different variables can be in
+     * scope at each of them, so that the nodes are compared by identity.
+     */
+    static int indexOf(List<? extends Node> nodes, Node node) {
+        for (int i = 0; i < nodes.size(); i++) {
+            if (nodes.get(i) == node) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     public static SymbolReference<? extends ResolvedValueDeclaration> solveInBlock(
             String name, TypeSolver typeSolver, Statement stmt) {
         Optional<Node> optionalParentNode = stmt.getParentNode();
@@ -64,12 +77,7 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
         }
 
         NodeWithStatements<?> blockStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-        int position = -1;
-        for (int i = 0; i < blockStmt.getStatements().size(); i++) {
-            if (blockStmt.getStatements().get(i).equals(stmt)) {
-                position = i;
-            }
-        }
+        int position = indexOf(blockStmt.getStatements(), stmt);
         if (position == -1) {
             throw new RuntimeException();
         }
@@ -98,12 +106,7 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
         }
 
         NodeWithStatements<?> blockStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-        int position = -1;
-        for (int i = 0; i < blockStmt.getStatements().size(); i++) {
-            if (blockStmt.getStatements().get(i).equals(stmt)) {
-                position = i;
-            }
-        }
+        int position = indexOf(blockStmt.getStatements(), stmt);
         if (position == -1) {
             throw new RuntimeException();
         }
@@ -154,14 +157,7 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
         }
 
         NodeWithStatements<?> nodeWithStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-        int position = -1;
-
-        // Get the position of the wrapped node.
-        for (int i = 0; i < nodeWithStmt.getStatements().size(); i++) {
-            if (nodeWithStmt.getStatements().get(i).equals(wrappedNode)) {
-                position = i;
-            }
-        }
+        int position = indexOf(nodeWithStmt.getStatements(), wrappedNode);
         if (position == -1) {
             throw new RuntimeException();
         }
@@ -255,7 +251,7 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
             NodeWithStatements<?> nodeWithStmt = (NodeWithStatements<?>) parentOfWrappedNode;
 
             // Assuming the wrapped node exists within the parent's collection of statements...
-            int position = nodeWithStmt.getStatements().indexOf(wrappedNode);
+            int position = indexOf(nodeWithStmt.getStatements(), wrappedNode);
             if (position == -1) {
                 throw new IllegalStateException("This node is not a statement within the current NodeWithStatements");
             }
