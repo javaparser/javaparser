@@ -165,6 +165,7 @@ public class MethodResolutionLogic {
                 countOfMethodParametersDeclared, countOfNeedleArgumentsPassed, methodIsDeclaredWithVariadicParameter)) {
             return false;
         }
+        List<ResolvedType> ungroupedArgumentTypes = needleArgumentTypes;
         if (methodIsDeclaredWithVariadicParameter) {
             // If the method declaration we're considering has a variadic parameter,
             // attempt to convert the given list of arguments to fit this pattern
@@ -194,7 +195,12 @@ public class MethodResolutionLogic {
                                 variadicComponentType, currentArgumentType, typeSolver);
                     }
                     if (!argumentIsAssignableToVariadicComponentType) {
-                        return false;
+                        if (!isApplicableWithInferredTypeArguments(
+                                methodDeclaration.getTypeParameters(), parameterTypes, needleArgumentTypes)) {
+                            return false;
+                        }
+                        // All the variadic arguments have been checked
+                        break;
                     }
                 }
             }
@@ -298,12 +304,139 @@ public class MethodResolutionLogic {
                                         typeSolver)) {
                             continue;
                         }
+                        if (isApplicableWithInferredTypeArguments(
+                                methodDeclaration.getTypeParameters(), parameterTypes, ungroupedArgumentTypes)) {
+                            continue;
+                        }
                     }
                     return false;
                 }
             }
         }
         return !withWildcardTolerance || needForWildCardTolerance;
+    }
+
+    /**
+     * Checks whether a method with a variadic parameter such as {@code List<T>...} accepts the arguments once its type
+     * parameters are replaced by the types inferred from these arguments (JLS 18.5.1). When in doubt, the method is not
+     * applicable.
+     *
+     * @param argumentTypes the types of the arguments, the variadic ones not being grouped into an array
+     */
+    private static boolean isApplicableWithInferredTypeArguments(
+            List<ResolvedTypeParameterDeclaration> typeParameters,
+            List<ResolvedType> parameterTypes,
+            List<ResolvedType> argumentTypes) {
+        int variadicIndex = getLastParameterIndex(parameterTypes.size());
+        ResolvedType componentType =
+                parameterTypes.get(variadicIndex).asArrayType().getComponentType();
+        // The type of a null argument tells nothing about the type parameters
+        if (!componentType.isReferenceType() || argumentTypes.stream().anyMatch(ResolvedType::isNull)) {
+            return false;
+        }
+        // The type parameters are renamed, because the type variables of the caller can have the same names
+        Map<ResolvedTypeParameterDeclaration, ResolvedType> variables = new LinkedHashMap<>();
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            variables.put(
+                    typeParameter,
+                    new ResolvedTypeVariable(ResolvedTypeParameterDeclaration.onType(
+                            "inferred " + typeParameter.getName(), "", Collections.emptyList())));
+        }
+        List<ResolvedType> expectedTypes = new ArrayList<>();
+        for (int i = 0; i < argumentTypes.size(); i++) {
+            expectedTypes.add(
+                    replaceTypeVariables(i < variadicIndex ? parameterTypes.get(i) : componentType, variables));
+        }
+        List<ResolvedType> actualTypes = new ArrayList<>(argumentTypes);
+        ResolvedType lastType = argumentTypes.get(argumentTypes.size() - 1);
+        if (argumentTypes.size() == parameterTypes.size() && lastType.isArray()) {
+            // The array itself is passed as the variadic parameter
+            actualTypes.set(variadicIndex, lastType.asArrayType().getComponentType());
+        }
+        Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments = new HashMap<>();
+        if (!inferSameTypeArguments(expectedTypes, actualTypes, variadicIndex, variables.values(), typeArguments)) {
+            return false;
+        }
+        // The types inferred for the type parameters have to be within their bounds
+        variables.forEach((typeParameter, variable) -> {
+            ResolvedType typeArgument = typeArguments.get(variable.asTypeParameter());
+            for (ResolvedTypeParameterDeclaration.Bound bound : typeParameter.getBounds()) {
+                if (typeArgument != null && !bound.getType().equals(typeParameter.object())) {
+                    expectedTypes.add(replaceTypeVariables(bound.getType(), variables));
+                    actualTypes.add(typeArgument);
+                }
+            }
+        });
+        return areAssignable(expectedTypes, actualTypes, variables.values(), typeArguments);
+    }
+
+    /**
+     * Infers {@code typeArguments} for the given variables from each argument. Returns false if two arguments give
+     * different types, or if a variadic argument gives none.
+     */
+    private static boolean inferSameTypeArguments(
+            List<ResolvedType> expectedTypes,
+            List<ResolvedType> actualTypes,
+            int variadicIndex,
+            Collection<ResolvedType> variables,
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments) {
+        for (int i = 0; i < expectedTypes.size(); i++) {
+            if (expectedTypes.get(i).isTypeVariable()) {
+                // A parameter of type T also accepts the subtypes of the type inferred from the other arguments
+                continue;
+            }
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+            inferTypes(actualTypes.get(i), expectedTypes.get(i), inferredTypes);
+            if (inferredTypes.isEmpty() && i >= variadicIndex) {
+                return false;
+            }
+            for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> inferred : inferredTypes.entrySet()) {
+                ResolvedType previous = typeArguments.putIfAbsent(inferred.getKey(), inferred.getValue());
+                // Other type variables belong to the caller or to a generic class: nothing can be inferred for them.
+                // Each wildcard is captured as a distinct type (JLS 5.1.10), which no other argument can give.
+                if (!variables.contains(new ResolvedTypeVariable(inferred.getKey()))
+                        || (previous != null && !previous.equals(inferred.getValue()))
+                        || (expectedTypes.size() > 1 && inferred.getValue().isWildcard())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Checks that each expected type accepts the actual one once {@code typeArguments} are applied. As
+     * {@code isAssignableBy} is lenient with type variables, {@code inferTypes} must not find any left to infer.
+     */
+    private static boolean areAssignable(
+            List<ResolvedType> expectedTypes,
+            List<ResolvedType> actualTypes,
+            Collection<ResolvedType> variables,
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments) {
+        for (int i = 0; i < expectedTypes.size(); i++) {
+            ResolvedType expectedType = replaceTypeVariables(expectedTypes.get(i), typeArguments);
+            if (variables.contains(expectedType)) {
+                // Nothing was inferred for this type parameter, it accepts any type
+                continue;
+            }
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> differences = new HashMap<>();
+            inferTypes(actualTypes.get(i), expectedType, differences);
+            if (!differences.isEmpty() || !expectedType.isAssignableBy(actualTypes.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Replaces the given type parameters in {@code type}.
+     */
+    private static ResolvedType replaceTypeVariables(
+            ResolvedType type, Map<ResolvedTypeParameterDeclaration, ResolvedType> typeArguments) {
+        for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> typeArgument : typeArguments.entrySet()) {
+            type = type.replaceTypeVariables(typeArgument.getKey(), typeArgument.getValue());
+        }
+        return type;
     }
 
     private static boolean isArrayOfObject(ResolvedType type) {
@@ -1183,11 +1316,10 @@ public class MethodResolutionLogic {
         Set<T> removeCandidates = new HashSet<>();
         for (Integer nullParamIndex : nullParamIndexes) {
             for (T candidate : applicableMethods) {
-                if (toDeclaration
-                        .apply(candidate)
-                        .getParam(nullParamIndex)
-                        .getType()
-                        .isArray()) {
+                ResolvedMethodDeclaration declaration = toDeclaration.apply(candidate);
+                // A variadic parameter also takes the arguments that follow it
+                int paramIndex = Math.min(nullParamIndex, getLastParameterIndex(declaration.getNumberOfParams()));
+                if (declaration.getParam(paramIndex).getType().isArray()) {
                     removeCandidates.add(candidate);
                 }
             }
