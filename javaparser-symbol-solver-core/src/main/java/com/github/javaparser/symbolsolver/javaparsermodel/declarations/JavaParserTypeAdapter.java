@@ -278,7 +278,7 @@ public class JavaParserTypeAdapter<
         return wrappedNode.getAnnotations().stream()
                 .map(annotation -> new JavaSymbolSolver(typeSolver)
                         .resolveDeclaration(annotation, ResolvedAnnotationDeclaration.class))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /*

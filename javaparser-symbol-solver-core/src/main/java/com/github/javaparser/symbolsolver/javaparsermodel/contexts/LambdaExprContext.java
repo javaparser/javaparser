@@ -295,7 +295,7 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
             lambdaType = functionalMethod.get().getParamType(parameterIndex);
 
             // Replace parameter from declarator
-            Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new LinkedHashMap<>();
             if (lambdaType.isReferenceType()) {
                 for (com.github.javaparser.utils.Pair<ResolvedTypeParameterDeclaration, ResolvedType> entry :
                         lambdaType.asReferenceType().getTypeParametersMap()) {

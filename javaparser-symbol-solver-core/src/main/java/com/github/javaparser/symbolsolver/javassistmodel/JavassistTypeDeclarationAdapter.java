@@ -194,7 +194,7 @@ public class JavassistTypeDeclarationAdapter {
                     .filter(annotationType -> annotationType != null)
                     .map(annotationType -> typeSolver.solveType(annotationType))
                     .map(rrtd -> rrtd.asAnnotation())
-                    .collect(Collectors.toSet());
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
         } catch (ClassNotFoundException e) {
             // There is nothing to do except returns an empty set
         }
@@ -285,7 +285,7 @@ public class JavassistTypeDeclarationAdapter {
         try {
             return Stream.of(ctClass.getNestedClasses())
                     .map(clazz -> JavassistFactory.toTypeDeclaration(clazz, typeSolver))
-                    .collect(Collectors.toSet());
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
         } catch (NotFoundException e) {
             // This should never happen, since the nested type is defined in the current class
             throw new UnsupportedOperationException(

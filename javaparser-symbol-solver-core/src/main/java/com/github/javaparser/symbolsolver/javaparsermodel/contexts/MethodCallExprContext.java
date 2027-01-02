@@ -129,7 +129,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         }
 
         // we can replace the parameter types from the scope into the typeParametersValues
-        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
+        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new LinkedHashMap<>();
         for (int i = 0; i < argumentsTypes.size(); i++) {
             // by replacing types I can also find new equivalences
             // for example if I replace T=U with String because I know that T=String I can derive that also U equal
@@ -282,7 +282,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             // In our example Stream.T equal to String, so the R (and the result of the call to collect) is
             // List<? super String>
 
-            Map<ResolvedTypeParameterDeclaration, ResolvedType> derivedValues = new HashMap<>();
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> derivedValues = new LinkedHashMap<>();
             for (int i = 0; i < methodUsage.getParamTypes().size(); i++) {
                 ResolvedParameterDeclaration parameter =
                         methodUsage.getDeclaration().getParam(i);
@@ -301,7 +301,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             Set<String> typeParameters = Stream.of(calledMethod, calledMethod.declaringType())
                     .flatMap(declaration -> declaration.getTypeParameters().stream())
                     .map(ResolvedTypeParameterDeclaration::getQualifiedName)
-                    .collect(Collectors.toSet());
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
             for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> entry : derivedValues.entrySet()) {
                 // The type variables of the caller, which an argument may contain, are not to be inferred
                 if (typeParameters.contains(entry.getKey().getQualifiedName())) {

@@ -63,6 +63,7 @@ import com.github.javaparser.symbolsolver.resolution.typeinference.TypeHelper;
 import com.github.javaparser.utils.Log;
 import com.github.javaparser.utils.Pair;
 import com.google.common.collect.ImmutableList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -438,7 +439,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                     }
                 })
                 .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
 
         if (resolvedEntryTypes.isEmpty()) {
             // Should not happen because of prior validation
@@ -476,7 +477,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         // after which the type is the least upper bound of the types of the result expressions.
         Set<ResolvedType> boxedTypes = resolvedEntryTypes.stream()
                 .map(type -> type.isPrimitive() ? TypeHelper.toBoxedType(type.asPrimitive(), typeSolver) : type)
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
 
         return LeastUpperBoundLogic.of(typeSolver).lub(boxedTypes);
     }
@@ -743,7 +744,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                                     .getExpression()
                                     .map(e -> facade.getType(e))
                                     .orElse(ResolvedVoidType.INSTANCE))
-                            .collect(Collectors.toSet());
+                            .collect(Collectors.toCollection(LinkedHashSet::new));
                     actualType = LeastUpperBoundLogic.of(typeSolver).lub(resolvedTypes);
 
                 } else {

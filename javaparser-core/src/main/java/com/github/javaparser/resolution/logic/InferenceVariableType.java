@@ -27,7 +27,7 @@ import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.ResolvedWildcard;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -51,7 +51,7 @@ public class InferenceVariableType implements ResolvedType {
         this.correspondingTp = correspondingTp;
     }
 
-    private Set<ResolvedType> equivalentTypes = new HashSet<>();
+    private Set<ResolvedType> equivalentTypes = new LinkedHashSet<>();
 
     private TypeSolver typeSolver;
 
@@ -72,7 +72,7 @@ public class InferenceVariableType implements ResolvedType {
         return id;
     }
 
-    private Set<ResolvedType> superTypes = new HashSet<>();
+    private Set<ResolvedType> superTypes = new LinkedHashSet<>();
 
     public InferenceVariableType(int id, TypeSolver typeSolver) {
         this.id = id;
@@ -92,10 +92,10 @@ public class InferenceVariableType implements ResolvedType {
     private Set<ResolvedType> concreteEquivalentTypesAlsoIndirectly(
             Set<InferenceVariableType> considered, InferenceVariableType inferenceVariableType) {
         considered.add(inferenceVariableType);
-        Set<ResolvedType> result = new HashSet<>();
+        Set<ResolvedType> result = new LinkedHashSet<>();
         result.addAll(inferenceVariableType.equivalentTypes.stream()
                 .filter(t -> !t.isTypeVariable() && !(t instanceof InferenceVariableType))
-                .collect(Collectors.toSet()));
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
         inferenceVariableType.equivalentTypes.stream()
                 .filter(t -> t instanceof InferenceVariableType)
                 .forEach(t -> {
@@ -108,7 +108,7 @@ public class InferenceVariableType implements ResolvedType {
     }
 
     public ResolvedType equivalentType() {
-        Set<ResolvedType> concreteEquivalent = concreteEquivalentTypesAlsoIndirectly(new HashSet<>(), this);
+        Set<ResolvedType> concreteEquivalent = concreteEquivalentTypesAlsoIndirectly(new LinkedHashSet<>(), this);
         if (concreteEquivalent.isEmpty()) {
             if (correspondingTp == null) {
                 return new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
@@ -120,7 +120,7 @@ public class InferenceVariableType implements ResolvedType {
         }
         Set<ResolvedType> notTypeVariables = equivalentTypes.stream()
                 .filter(t -> !t.isTypeVariable() && !hasInferenceVariables(t))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         if (notTypeVariables.size() == 1) {
             return notTypeVariables.iterator().next();
         }
