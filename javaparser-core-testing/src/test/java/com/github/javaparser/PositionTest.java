@@ -53,4 +53,30 @@ public class PositionTest {
 
         assertEquals("Can't position at column -10", thrown2.getMessage());
     }
+
+    @Test
+    public void testAbsoluteBeginEndOrdering() {
+        Position begin = new Position(Position.ABSOLUTE_BEGIN_LINE, -1);
+        Position end = new Position(Position.ABSOLUTE_END_LINE, -1);
+
+        Assertions.assertTrue(begin.isBefore(Position.HOME));
+        Assertions.assertTrue(begin.isBefore(end));
+        Assertions.assertFalse(begin.isAfter(Position.HOME));
+        Assertions.assertFalse(begin.isAfter(end));
+
+        Assertions.assertTrue(end.isAfter(Position.HOME));
+        Assertions.assertTrue(end.isAfter(begin));
+        Assertions.assertFalse(end.isBefore(Position.HOME));
+        Assertions.assertFalse(end.isBefore(begin));
+
+        Assertions.assertTrue(Position.HOME.isBefore(end));
+        Assertions.assertFalse(Position.HOME.isAfter(end));
+        Assertions.assertTrue(Position.HOME.isAfter(begin));
+        Assertions.assertFalse(Position.HOME.isBefore(begin));
+
+        assertEquals(-1, begin.compareTo(end));
+        assertEquals(1, end.compareTo(begin));
+        assertEquals(1, end.compareTo(Position.HOME));
+        assertEquals(-1, Position.HOME.compareTo(end));
+    }
 }
