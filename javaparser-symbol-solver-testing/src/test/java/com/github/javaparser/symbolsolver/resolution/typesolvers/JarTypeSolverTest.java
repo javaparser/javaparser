@@ -24,6 +24,7 @@ package com.github.javaparser.symbolsolver.resolution.typesolvers;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.github.javaparser.resolution.UnsolvedSymbolException;
+import com.github.javaparser.resolution.declarations.ResolvedAnnotationDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.google.common.collect.Sets;
@@ -36,6 +37,13 @@ import java.util.List;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
+import java.util.jar.JarOutputStream;
+import java.util.stream.Collectors;
+import javassist.ClassPool;
+import javassist.CtClass;
+import javassist.bytecode.AnnotationsAttribute;
+import javassist.bytecode.ClassFile;
+import javassist.bytecode.annotation.Annotation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -206,5 +214,51 @@ class JarTypeSolverTest extends AbstractTypeSolverTest<JarTypeSolver> {
         assertEquals(Sets.newHashSet(typeB), jarTypeSolver2.getKnownClasses());
         assertTrue(jarTypeSolver2.tryToSolveType(typeB).isSolved());
         assertFalse(jarTypeSolver2.tryToSolveType(typeA).isSolved());
+    }
+
+    @Test
+    void resolvesAnnotationsOnlyPresentInJar(@TempDir Path tempDir) throws Exception {
+        ClassPool pool = new ClassPool(true);
+        CtClass inherited = pool.makeAnnotation("jaronly.InheritableMarker");
+        CtClass classMarker = pool.makeAnnotation("jaronly.ClassMarker");
+        CtClass parent = pool.makeClass("jaronly.Parent");
+        CtClass child = pool.makeClass("jaronly.Child", parent);
+        addAnnotation(inherited, "java.lang.annotation.Inherited", AnnotationsAttribute.visibleTag);
+        addAnnotation(parent, inherited.getName(), AnnotationsAttribute.visibleTag);
+        addAnnotation(parent, "jaronly.MissingMarker", AnnotationsAttribute.visibleTag);
+        addAnnotation(parent, classMarker.getName(), AnnotationsAttribute.invisibleTag);
+
+        Path jarPath = tempDir.resolve("annotations.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarPath))) {
+            for (CtClass clazz : new CtClass[] {inherited, classMarker, parent, child}) {
+                jar.putNextEntry(new JarEntry(clazz.getName().replace('.', '/') + ".class"));
+                jar.write(clazz.toBytecode());
+                jar.closeEntry();
+            }
+        }
+
+        assertThrows(ClassNotFoundException.class, () -> Class.forName(inherited.getName()));
+        CombinedTypeSolver solver = new CombinedTypeSolver(new ReflectionTypeSolver(), new JarTypeSolver(jarPath));
+        ResolvedReferenceTypeDeclaration resolvedParent = solver.solveType(parent.getName());
+        assertTrue(resolvedParent.hasDirectlyAnnotation(inherited.getName()));
+        assertEquals(
+                Sets.newHashSet(inherited.getName(), classMarker.getName()),
+                resolvedParent.getDeclaredAnnotations().stream()
+                        .map(ResolvedAnnotationDeclaration::getQualifiedName)
+                        .collect(Collectors.toSet()));
+
+        ResolvedReferenceTypeDeclaration resolvedChild = solver.solveType(child.getName());
+        assertTrue(resolvedChild.hasAnnotation(inherited.getName()));
+        assertFalse(resolvedChild.hasAnnotation(classMarker.getName()));
+    }
+
+    private static void addAnnotation(CtClass type, String annotationName, String attributeName) {
+        ClassFile classFile = type.getClassFile();
+        AnnotationsAttribute attribute = (AnnotationsAttribute) classFile.getAttribute(attributeName);
+        if (attribute == null) {
+            attribute = new AnnotationsAttribute(classFile.getConstPool(), attributeName);
+            classFile.addAttribute(attribute);
+        }
+        attribute.addAnnotation(new Annotation(annotationName, classFile.getConstPool()));
     }
 }
