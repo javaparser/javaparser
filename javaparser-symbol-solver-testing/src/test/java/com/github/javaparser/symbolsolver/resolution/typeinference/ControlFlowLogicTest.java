@@ -290,4 +290,22 @@ class ControlFlowLogicTest {
                 assertThrows(UnsupportedOperationException.class, () -> logic.isReachable(new BlockStmt()));
         assertTrue(failure.getMessage().contains("enclosing AST context for BlockStmt"));
     }
+
+    @Test
+    void enhancedSwitchWithNullAndPatternLabelsDoesNotCompleteNormallyWhenAllRulesExitAbruptly() {
+        JavaParser java21Parser =
+                new JavaParser(new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
+        CompilationUnit cu = java21Parser
+                .parse("class X { void m(String s) { switch (s) { case null -> { return; } case String str -> { return; } } } }")
+                .getResult()
+                .get();
+        Statement switchStmt = cu.getClassByName("X")
+                .get()
+                .getMethodsByName("m")
+                .get(0)
+                .getBody()
+                .get()
+                .getStatement(0);
+        assertFalse(logic.canCompleteNormally(switchStmt));
+    }
 }

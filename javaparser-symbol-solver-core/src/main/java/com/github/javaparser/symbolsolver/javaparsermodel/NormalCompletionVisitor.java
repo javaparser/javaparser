@@ -422,8 +422,11 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     private static boolean isEnhanced(SwitchStmt stmt) {
         for (SwitchEntry entry : stmt.getEntries()) {
-            if (entry.isDefault() || entry.getLabels().stream().anyMatch(label -> label.isNullLiteralExpr())) {
-                return false;
+            if (entry.getLabels().stream()
+                    .anyMatch(label -> label.isNullLiteralExpr()
+                            || label.isPatternExpr()
+                            || label.isComponentPatternExpr())) {
+                return true;
             }
         }
 
