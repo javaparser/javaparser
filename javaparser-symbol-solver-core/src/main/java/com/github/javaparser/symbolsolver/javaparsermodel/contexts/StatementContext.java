@@ -143,6 +143,15 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
 
         Node parentOfWrappedNode = optionalParentNode.get();
 
+        // A pattern variable exposed to this statement (e.g. by the condition of an
+        // enclosing if, or by a preceding statement) shadows any field of the same
+        // name, mirroring solveSymbol(String, boolean).
+        SymbolReference<? extends ResolvedValueDeclaration> patternReference =
+                findExposedPatternInParentContext(parentOfWrappedNode, name);
+        if (patternReference.isSolved()) {
+            return Optional.of(Value.from(patternReference.getCorrespondingDeclaration()));
+        }
+
         if (parentOfWrappedNode instanceof MethodDeclaration) {
             return parentContext.solveSymbolAsValue(name);
         }
@@ -177,11 +186,10 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
             }
         }
 
-        // If nothing is found we should ask the grand parent context.
-        return parentContext
-                .getParent()
-                .map(context -> context.solveSymbolAsValue(name))
-                .orElse(Optional.empty());
+        // If nothing is found we should ask the parent context. The parent context
+        // (e.g. the enclosing block) is what knows about declarations in statements
+        // preceding this statement's enclosing statement, so it must not be skipped.
+        return parentContext.solveSymbolAsValue(name);
     }
 
     @Override
