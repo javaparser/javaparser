@@ -158,9 +158,13 @@ public class JavaParserFactory {
             }
             if (node.getParentNode().isPresent()
                     && node.getParentNode().get() instanceof ObjectCreationExpr
+                    && !((ObjectCreationExpr) node.getParentNode().get())
+                            .getArguments()
+                            .contains(node)
                     && node.getParentNode().get().getParentNode().isPresent()) {
                 return getContext(node.getParentNode().get().getParentNode().get(), typeSolver);
             }
+            return new NameExprContext((NameExpr) node, typeSolver);
         }
         final Node parentNode = demandParentNode(node);
         if (node instanceof ClassOrInterfaceType && isInExtendsImplementsOrPermitsClause(node, parentNode)) {
