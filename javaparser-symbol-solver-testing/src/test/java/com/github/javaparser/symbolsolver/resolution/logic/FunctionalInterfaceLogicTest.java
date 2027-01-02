@@ -255,7 +255,9 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
     }
 
     /*
-     * Error: different signatures, same erasure
+     * Error: different signatures, same erasure. Neither signature is a subsignature of the other
+     * (the methods declare a different number of type parameters), so the interface is not
+     * functional: javac reports a name clash between the two execute methods.
      */
     @Test
     void withGenericMethodsWithDifferentSignaturesAndSameErasure() {
@@ -269,7 +271,7 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
         ResolvedInterfaceDeclaration resolvedDecl =
                 new JavaParserInterfaceDeclaration(classOrInterfaceDecl, typeSolver);
         Optional<MethodUsage> methodUsage = FunctionalInterfaceLogic.getFunctionalMethod(resolvedDecl);
-        assertTrue(methodUsage.isPresent());
+        assertFalse(methodUsage.isPresent());
     }
 
     /*
@@ -448,6 +450,40 @@ class FunctionalInterfaceLogicTest extends AbstractSymbolResolutionTest {
         for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
             assertFalse(methodUsage.isPresent());
         }
+    }
+
+    /**
+     * The subsignature relation of JLS §8.4.2 is not symmetric: the signature of m(Iterable) is a
+     * subsignature of the signature of m(Iterable<String>), because it is its erasure, but not the
+     * other way round. Two methods with the same signature are subsignatures of each other, and
+     * methods whose erasures differ are not subsignatures at all.
+     */
+    @Test
+    void subSignatureIsNotSymmetric() {
+        String code = "interface X { String m(Iterable<String> a); }\n"
+                + "interface Y { Object m(Iterable a); }\n"
+                + "interface Z { String m(Iterable<String> a); }\n"
+                + "interface W { String m(java.util.List<String> a); }";
+        CompilationUnit cu = StaticJavaParser.parse(code);
+        MethodUsage x = declaredMethod(cu, "X");
+        MethodUsage y = declaredMethod(cu, "Y");
+        MethodUsage z = declaredMethod(cu, "Z");
+        MethodUsage w = declaredMethod(cu, "W");
+
+        assertFalse(x.isSubSignature(y));
+        assertTrue(y.isSubSignature(x));
+        assertTrue(x.isSubSignature(z));
+        assertTrue(z.isSubSignature(x));
+        assertFalse(x.isSubSignature(w));
+        assertFalse(w.isSubSignature(x));
+    }
+
+    private MethodUsage declaredMethod(CompilationUnit cu, String interfaceName) {
+        return new MethodUsage(
+                new JavaParserInterfaceDeclaration(Navigator.demandInterface(cu, interfaceName), typeSolver)
+                        .getDeclaredMethods()
+                        .iterator()
+                        .next());
     }
 
     /**
