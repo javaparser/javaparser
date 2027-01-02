@@ -200,6 +200,9 @@ public class Utils {
                 return true;
             }
         }
+        if (value instanceof String) {
+            return ((String) value).isEmpty();
+        }
         return false;
     }
 
@@ -217,7 +220,13 @@ public class Utils {
         //			return true;
         //		}
         //        return false;
-        return value instanceof Optional ? !((Optional) value).isPresent() : false;
+        if (value instanceof Optional) {
+            value = ((Optional) value).orElse(null);
+            if (value == null) {
+                return true;
+            }
+        }
+        return value instanceof String && ((String) value).isEmpty();
     }
 
     /**
