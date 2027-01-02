@@ -46,7 +46,9 @@ import com.github.javaparser.ast.type.IntersectionType;
 import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.printer.YamlPrinter;
 import com.github.javaparser.utils.LineSeparator;
+import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class JavaParserTest {
@@ -538,5 +540,42 @@ class JavaParserTest {
         assertEquals("->", location.getBegin().getText());
         assertEquals(JavaToken.Kind.EOF.getKind(), location.getEnd().getKind());
         assertEquals(UNPARSABLE, result.getResult().get().getParsed());
+    }
+
+    @Test
+    void deeplyNestedTypeArgumentsParseInLinearTime() throws InterruptedException {
+        int depth = 12_800;
+        StringBuilder code = new StringBuilder("class X { ");
+        for (int i = 0; i < depth; i++) {
+            code.append("A<");
+        }
+        code.append("B");
+        for (int i = 0; i < depth; i++) {
+            code.append(">");
+        }
+        code.append(" field; }");
+        // Nesting this deep needs more stack than a test thread gets by default, so the parse runs on a thread
+        // with a stack of its own rather than under assertTimeoutPreemptively.
+        AtomicReference<CompilationUnit> parsed = new AtomicReference<>();
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Thread parse = new Thread(
+                null,
+                () -> {
+                    try {
+                        parsed.set(parser.parse(code.toString()));
+                    } catch (Throwable t) {
+                        failed.set(t);
+                    }
+                },
+                "parse deeply nested type arguments",
+                128L * 1024 * 1024);
+        parse.setDaemon(true);
+        parse.start();
+        parse.join(Duration.ofSeconds(10).toMillis());
+        if (failed.get() != null) {
+            fail(failed.get());
+        }
+        assertFalse(parse.isAlive(), "the parse did not finish within 10 seconds");
+        assertEquals(1, parsed.get().getType(0).getMembers().size());
     }
 }
