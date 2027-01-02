@@ -216,6 +216,14 @@ class ReflectionClassAdapter {
         return false;
     }
 
+    public Set<ResolvedAnnotationDeclaration> getDeclaredAnnotations() {
+        Set<ResolvedAnnotationDeclaration> result = new HashSet<>();
+        for (Annotation a : clazz.getDeclaredAnnotations()) {
+            result.add(new ReflectionAnnotationDeclaration(a.annotationType(), typeSolver));
+        }
+        return result;
+    }
+
     private final boolean isFunctionalInterface() {
         return FunctionalInterfaceLogic.getFunctionalMethod(typeDeclaration).isPresent();
     }
