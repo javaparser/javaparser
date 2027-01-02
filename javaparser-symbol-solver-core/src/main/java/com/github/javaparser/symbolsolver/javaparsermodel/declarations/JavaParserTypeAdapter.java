@@ -36,7 +36,6 @@ import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.*;
 import com.github.javaparser.resolution.model.SymbolReference;
-import com.github.javaparser.resolution.model.typesystem.LazyType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
@@ -178,7 +177,7 @@ public class JavaParserTypeAdapter<
             return solveType(name.substring(prefix.length()), declaration);
         }
 
-        return enclosingContext().solveType(name);
+        return enclosingContext().solveType(name, null);
     }
 
     /**
@@ -208,40 +207,12 @@ public class JavaParserTypeAdapter<
      * @throws UnsolvedSymbolException if the type cannot be resolved
      */
     ResolvedReferenceType toReferenceType(ClassOrInterfaceType classOrInterfaceType) {
-        String typeName = classOrInterfaceType.getName().getId();
-        if (classOrInterfaceType.getScope().isPresent()) {
-            // The name of the scope, without the comments of the source, which are not part of the name (JLS 3.2,
-            // issue #5268)
-            typeName = classOrInterfaceType.getScope().get().asString() + "." + typeName;
-        }
-
-        // The supertypes are not in the scope of the member types of the declaration (JLS 6.3): resolve them from
-        // the context containing the declaration (issue #5254). A qualified name is resolved there too, not by the
-        // type solver first: a type in scope is chosen in preference to a package of the same name (JLS 6.4.2), the
-        // context falling back on the type solver otherwise (issue #5264).
-        // TODO: solveType with type arguments
-        SymbolReference<ResolvedTypeDeclaration> ref = enclosingContext().solveType(typeName);
-
-        // A qualified name is never retried with its leading segments dropped: "a.b.C" and "b.C" may
-        // denote different types, the declared type itself included (issue #4190).
-        if (!ref.isSolved()) {
-            throw new UnsolvedSymbolException(classOrInterfaceType.getName().getId());
-        }
-
-        if (!classOrInterfaceType.getTypeArguments().isPresent()) {
-            return new ReferenceTypeImpl(ref.getCorrespondingDeclaration().asReferenceType());
-        }
-
-        List<ResolvedType> typeArguments = classOrInterfaceType.getTypeArguments().get().stream()
-                .map(ta -> new LazyType(v -> JavaParserFacade.get(typeSolver).convert(ta, ta)))
-                .collect(Collectors.toList());
-
-        return new ReferenceTypeImpl(ref.getCorrespondingDeclaration().asReferenceType(), typeArguments);
+        return classOrInterfaceType.convertToSupertype(JavaParserFactory.getContext(classOrInterfaceType, typeSolver));
     }
 
     /**
-     * The context containing the wrapped declaration, which resolves its supertypes (JLS 6.3) and the type names its
-     * body does not declare.
+     * The context containing the wrapped declaration, used to resolve type names
+     * that the declaration itself does not resolve.
      */
     private Context enclosingContext() {
         return JavaParserFactory.getContext(wrappedNode, typeSolver)

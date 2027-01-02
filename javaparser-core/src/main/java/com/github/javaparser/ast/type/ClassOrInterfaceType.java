@@ -42,10 +42,11 @@ import com.github.javaparser.metamodel.JavaParserMetaModel;
 import com.github.javaparser.metamodel.OptionalProperty;
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
-import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
+import com.github.javaparser.resolution.model.typesystem.LazyType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import java.util.Collections;
@@ -343,30 +344,56 @@ public class ClassOrInterfaceType extends ReferenceType
     }
 
     /**
-     * Convert a {@link ClassOrInterfaceType} into a {@link ResolvedType}.
+     * Converts this {@link ClassOrInterfaceType} to a {@link ResolvedType}, resolving its type arguments eagerly.
      *
-     * @param classOrInterfaceType  The class of interface type to be converted.
-     * @param context               The current context.
-     *
-     * @return The type resolved.
+     * @param context the context in which this type is used
+     * @return the resolved type, which may be a type variable
+     * @throws UnsolvedSymbolException if the type or one of its arguments cannot be resolved
      */
     @Override
     public ResolvedType convertToUsage(Context context) {
+        return convertToUsage(context, false);
+    }
+
+    /**
+     * Resolves a superclass or superinterface in the context of its declaration site.
+     * Each type argument is resolved only when needed, so a missing argument does not
+     * prevent lookup of unrelated members.
+     *
+     * @param context the context in which this supertype is named
+     * @return the direct supertype, with its type arguments deferred
+     * @throws UnsolvedSymbolException if the supertype cannot be resolved or names a type parameter
+     */
+    public ResolvedReferenceType convertToSupertype(Context context) {
+        ResolvedType supertype = convertToUsage(context, true);
+        // A type variable cannot be a direct superclass or superinterface (JLS 8.1.4, 8.1.5).
+        if (supertype.isTypeVariable()) {
+            throw new UnsolvedSymbolException(getNameWithScope());
+        }
+        return supertype.asReferenceType();
+    }
+
+    private ResolvedType convertToUsage(Context context, boolean deferArguments) {
+        // Build the name from identifiers so comments in the scope are ignored (JLS 3.2, #5268).
         String name = getNameWithScope();
-        SymbolReference<ResolvedTypeDeclaration> ref = context.solveType(name);
+        // Resolve even qualified names in context first. An in-scope type can obscure a package (JLS 6.4.2, #5264).
+        SymbolReference<ResolvedTypeDeclaration> ref = context.solveType(name, null);
         if (!ref.isSolved()) {
+            // Dropping leading segments could resolve a.b.C to an unrelated b.C or even to the class itself (#4190).
             throw new UnsolvedSymbolException(name);
         }
         ResolvedTypeDeclaration typeDeclaration = ref.getCorrespondingDeclaration();
         List<ResolvedType> typeParameters = Collections.emptyList();
         if (getTypeArguments().isPresent()) {
             typeParameters = getTypeArguments().get().stream()
-                    .map((pt) -> pt.convertToUsage(context))
+                    .map(argument -> deferArguments
+                            ? new LazyType(v -> argument.convertToUsage(context))
+                            : argument.convertToUsage(context))
                     .collect(Collectors.toList());
         }
         if (typeDeclaration.isTypeParameter()) {
             return new ResolvedTypeVariable(typeDeclaration.asTypeParameter());
         }
-        return new ReferenceTypeImpl((ResolvedReferenceTypeDeclaration) typeDeclaration, typeParameters);
+        return new ReferenceTypeImpl(typeDeclaration.asReferenceType(), typeParameters);
     }
 }

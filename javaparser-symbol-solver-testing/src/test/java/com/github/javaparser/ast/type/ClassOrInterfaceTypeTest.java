@@ -21,6 +21,7 @@
 package com.github.javaparser.ast.type;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.javaparser.JavaParser;
@@ -28,9 +29,16 @@ import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.resolution.Context;
+import com.github.javaparser.resolution.UnsolvedSymbolException;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +71,52 @@ class ClassOrInterfaceTypeTest {
 
         ResolvedReferenceType resolved = classOrInterfaceType.resolve().asReferenceType();
         assertEquals(String.class.getCanonicalName(), resolved.getQualifiedName());
+    }
+
+    @Test
+    void onlySupertypeConversionDefersMissingTypeArguments() {
+        CompilationUnit cu = javaParser
+                .parse("class C extends java.util.HashMap<String, Missing> {}")
+                .getResult()
+                .get();
+        ClassOrInterfaceType type = cu.findFirst(ClassOrInterfaceType.class).get();
+        Context context = JavaParserFactory.getContext(type, new ReflectionTypeSolver());
+
+        assertThrows(UnsolvedSymbolException.class, () -> type.convertToUsage(context));
+        ResolvedReferenceType supertype = type.convertToSupertype(context);
+        assertEquals("java.lang.String", supertype.typeParametersValues().get(0).describe());
+        assertThrows(
+                UnsolvedSymbolException.class,
+                () -> supertype.typeParametersValues().get(1).describe());
+    }
+
+    @Test
+    void tolerantLookupSkipsATypeParameterUsedAsASuperinterface() {
+        CompilationUnit cu = javaParser
+                .parse("class N<T> implements T, Runnable { void g() {} public void run() { g(); } }")
+                .getResult()
+                .get();
+        ResolvedReferenceTypeDeclaration declaration = cu.getType(0).resolve();
+
+        assertEquals(
+                Arrays.asList("java.lang.Object", "java.lang.Runnable"),
+                declaration.getAncestors(true).stream()
+                        .map(ResolvedReferenceType::describe)
+                        .collect(Collectors.toList()));
+        assertThrows(UnsolvedSymbolException.class, () -> declaration.getAncestors(false));
+        assertEquals("N.g()", cu.findFirst(MethodCallExpr.class).get().resolve().getQualifiedSignature());
+    }
+
+    @Test
+    void superclassWithoutTypeArgumentsIsRaw() {
+        CompilationUnit cu = javaParser
+                .parse("class C extends java.util.ArrayList {}")
+                .getResult()
+                .get();
+        ResolvedReferenceType superclass =
+                cu.getType(0).resolve().asClass().getSuperClass().get();
+        assertTrue(superclass.isRawType());
+        assertEquals("java.util.ArrayList", superclass.describe());
     }
 
     @Test
