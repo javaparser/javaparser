@@ -39,6 +39,7 @@ import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import java.util.List;
 import java.util.Optional;
@@ -154,24 +155,44 @@ public class VarType extends Type {
                     return ((ResolvedArrayType) iterType).getComponentType();
                 }
                 if (iterType.isReferenceType()) {
-                    // The type of a variable in a for-each loop with an
-                    // Iterable with parameter type
-                    List<ResolvedType> parametersType =
-                            iterType.asReferenceType().typeParametersMap().getTypes();
-                    if (parametersType.isEmpty()) {
-                        Optional<ResolvedTypeDeclaration> oObjectDeclaration =
-                                context.solveType(JAVA_LANG_OBJECT).getDeclaration();
-                        return oObjectDeclaration
-                                .map(decl -> ReferenceTypeImpl.undeterminedParameters(decl.asReferenceType()))
-                                .orElseThrow(() -> new UnsupportedOperationException());
+                    ResolvedReferenceType refType = iterType.asReferenceType();
+                    if (!refType.isRawType()) {
+                        Optional<ResolvedType> elementType = findIterableTypeArgument(refType);
+                        if (elementType.isPresent()) {
+                            return elementType.get();
+                        }
                     }
-                    return parametersType.get(0);
+                    // Raw type, not Iterable, or raw Iterable — fall back to Object
+                    Optional<ResolvedTypeDeclaration> oObjectDeclaration =
+                            context.solveType(JAVA_LANG_OBJECT).getDeclaration();
+                    return oObjectDeclaration
+                            .map(decl -> ReferenceTypeImpl.undeterminedParameters(decl.asReferenceType()))
+                            .orElseThrow(() -> new UnsupportedOperationException());
                 }
             }
         }
         return initializer
                 .map(Expression::calculateResolvedType)
                 .orElseThrow(() -> new IllegalStateException("Cannot resolve `var` which has no initializer."));
+    }
+
+    private static final String JAVA_LANG_ITERABLE = Iterable.class.getCanonicalName();
+
+    /**
+     * Find the type argument of {@code Iterable<X>} in the given type or its ancestors.
+     */
+    private static Optional<ResolvedType> findIterableTypeArgument(ResolvedReferenceType type) {
+        if (type.getQualifiedName().equals(JAVA_LANG_ITERABLE)) {
+            List<ResolvedType> params = type.typeParametersValues();
+            return params.isEmpty() ? Optional.empty() : Optional.of(params.get(0));
+        }
+        for (ResolvedReferenceType ancestor : type.getAllAncestors()) {
+            if (ancestor.getQualifiedName().equals(JAVA_LANG_ITERABLE)) {
+                List<ResolvedType> params = ancestor.typeParametersValues();
+                return params.isEmpty() ? Optional.empty() : Optional.of(params.get(0));
+            }
+        }
+        return Optional.empty();
     }
 
     private Optional<ForEachStmt> forEachStmtWithVariableDeclarator(VariableDeclarator variableDeclarator) {
