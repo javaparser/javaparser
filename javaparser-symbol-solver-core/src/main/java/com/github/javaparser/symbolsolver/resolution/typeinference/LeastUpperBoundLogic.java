@@ -416,8 +416,8 @@ public class LeastUpperBoundLogic {
     }
 
     /*
-     * Ids of the type declarations whose type variables are in the scope of the type: its own declaration and the
-     * declarations enclosing it.
+     * Ids of the type declarations whose type variables are in the scope of the type: its own declaration, the
+     * declarations enclosing it, and the ones that declare the variables in its type arguments, as K in ArrayList<K>.
      */
     private Set<String> typeVariableContainers(ResolvedReferenceType type) {
         Set<String> containers = new HashSet<>();
@@ -426,7 +426,28 @@ public class LeastUpperBoundLogic {
             containers.add(declaration.get().getId());
             declaration = declaration.get().containerType();
         }
+        type.typeParametersValues().forEach(typeArgument -> addTypeVariableContainers(typeArgument, containers));
         return containers;
+    }
+
+    private void addTypeVariableContainers(ResolvedType type, Set<String> containers) {
+        ResolvedType concreteType = concreteType(type);
+        if (concreteType.isTypeVariable()) {
+            ResolvedTypeParameterDeclaration typeParameter =
+                    concreteType.asTypeVariable().asTypeParameter();
+            if (typeParameter.declaredOnType()) {
+                containers.add(typeParameter.getContainerId());
+            }
+        } else if (concreteType.isWildcard() && concreteType.asWildcard().isBounded()) {
+            addTypeVariableContainers(concreteType.asWildcard().getBoundedType(), containers);
+        } else if (concreteType.isArray()) {
+            addTypeVariableContainers(concreteType.asArrayType().getComponentType(), containers);
+        } else if (concreteType.isReferenceType()) {
+            concreteType
+                    .asReferenceType()
+                    .typeParametersValues()
+                    .forEach(typeArgument -> addTypeVariableContainers(typeArgument, containers));
+        }
     }
 
     /*
