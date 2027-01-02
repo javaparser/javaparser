@@ -288,16 +288,20 @@ public class CompilationUnit extends Node {
     public CompilationUnit addImport(ImportDeclaration importDeclaration) {
         if (importDeclaration.isAsterisk()) {
             getImports()
-                    .removeIf(im -> Objects.equals(
-                            getImportPackageName(im).get(),
-                            getImportPackageName(importDeclaration).orElse(null)));
+                    .removeIf(im -> !im.isModule()
+                            && im.isStatic() == importDeclaration.isStatic()
+                            && Objects.equals(
+                                    getImportPackageName(im).orElse(null),
+                                    getImportPackageName(importDeclaration).orElse(null)));
         }
         if (!isImplicitImport(importDeclaration)
                 && getImports().stream()
                         .noneMatch(im -> im.equals(importDeclaration)
                                 || (im.isAsterisk()
+                                        && !importDeclaration.isModule()
+                                        && im.isStatic() == importDeclaration.isStatic()
                                         && Objects.equals(
-                                                getImportPackageName(im).get(),
+                                                getImportPackageName(im).orElse(null),
                                                 getImportPackageName(importDeclaration)
                                                         .orElse(null))))) {
             getImports().add(importDeclaration);
@@ -310,6 +314,9 @@ public class CompilationUnit extends Node {
      * @return {@code true}, if the import is implicit
      */
     private boolean isImplicitImport(ImportDeclaration importDeclaration) {
+        if (importDeclaration.isModule()) {
+            return false;
+        }
         Optional<Name> importPackageName = getImportPackageName(importDeclaration);
         if (importPackageName.isPresent()) {
             if (parseName(JAVA_LANG).equals(importPackageName.get())) {
