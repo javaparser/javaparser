@@ -67,7 +67,7 @@ class Java10ValidatorTest {
     @Test
     void varNotAllowedInCast() {
         ParseResult<Statement> result = javaParser.parse(STATEMENT, provider("int a = (var)20;"));
-        assertNoProblems(result);
+        assertProblems(result, "(line 1,col 10) \"var\" is not allowed here.");
     }
 
     @Test
