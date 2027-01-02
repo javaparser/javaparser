@@ -196,6 +196,13 @@ class UtilsTest {
     }
 
     @Test
+    void normalizeEolInTextBlockTreatsDesiredEolLiterally() {
+        assertEquals("a$b", Utils.normalizeEolInTextBlock("a\r\nb", "$"));
+        assertEquals("a$0b", Utils.normalizeEolInTextBlock("a\nb", "$0"));
+        assertEquals("a\\b", Utils.normalizeEolInTextBlock("a\rb", "\\"));
+    }
+
+    @Test
     void testRemoveFileExtension() {
         assertEquals("foo", removeFileExtension("foo"));
         assertEquals("foo", removeFileExtension("foo.txt"));

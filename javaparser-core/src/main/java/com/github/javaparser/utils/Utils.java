@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 
 /**
  * Any kind of utility.
@@ -267,7 +268,7 @@ public class Utils {
      * @return content, with all kinds of EOL characters replaced by desiredEndOfLineCharacter
      */
     public static String normalizeEolInTextBlock(String content, String desiredEndOfLineCharacter) {
-        return content.replaceAll("\\R", desiredEndOfLineCharacter);
+        return content.replaceAll("\\R", Matcher.quoteReplacement(desiredEndOfLineCharacter));
     }
 
     /**
