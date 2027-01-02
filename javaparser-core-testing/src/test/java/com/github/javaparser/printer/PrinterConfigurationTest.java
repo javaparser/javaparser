@@ -22,10 +22,14 @@ package com.github.javaparser.printer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.printer.configuration.ConfigurationOption;
 import com.github.javaparser.printer.configuration.DefaultConfigurationOption;
 import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
 import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.ConfigOption;
+import com.github.javaparser.printer.configuration.Indentation;
+import com.github.javaparser.printer.configuration.PrettyPrinterConfiguration;
 import com.github.javaparser.printer.configuration.PrinterConfiguration;
 import com.github.javaparser.utils.LineSeparator;
 import java.util.Optional;
@@ -107,5 +111,40 @@ class PrinterConfigurationTest {
         // remove option with currentValue
         config.removeOption(new DefaultConfigurationOption(ConfigOption.END_OF_LINE_CHARACTER, "\n"));
         assertFalse(getOption(config, ConfigOption.END_OF_LINE_CHARACTER).isPresent());
+    }
+
+    @Test
+    void testIndentationIsNotSharedBetweenConfigurations() {
+        PrettyPrinterConfiguration customConfiguration = new PrettyPrinterConfiguration();
+        customConfiguration.setIndentSize(2);
+        // the configuration which has been changed keeps the requested size
+        assertEquals(2, customConfiguration.getIndentSize());
+
+        // a configuration created afterwards must still use the default indentation
+        Indentation indentation = getOption(new DefaultPrinterConfiguration(), ConfigOption.INDENTATION)
+                .get()
+                .asValue();
+        assertEquals(4, indentation.getSize());
+        assertEquals("    ", indentation.getIndent());
+    }
+
+    @Test
+    void testSettingIndentSizeDoesNotLeakToOtherPrinters() {
+        CompilationUnit cu = StaticJavaParser.parse("class A {\n    void m() {\n        int x = 1;\n    }\n}\n");
+
+        PrettyPrinterConfiguration customConfiguration = new PrettyPrinterConfiguration();
+        customConfiguration.setIndentSize(2);
+        String custom = new DefaultPrettyPrinter(customConfiguration).print(cu.clone());
+        assertTrue(custom.contains("\n  void m()"), custom);
+        assertTrue(custom.contains("\n    int x = 1;"), custom);
+
+        String defaultPrinted = new DefaultPrettyPrinter().print(cu.clone());
+        assertTrue(defaultPrinted.contains("\n    void m()"), defaultPrinted);
+        assertTrue(defaultPrinted.contains("\n        int x = 1;"), defaultPrinted);
+        assertTrue(normalize(cu.toString()).contains("\n    void m()"), cu.toString());
+    }
+
+    private static String normalize(String source) {
+        return source.replace("\r\n", "\n").replace('\r', '\n');
     }
 }
