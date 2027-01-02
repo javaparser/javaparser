@@ -29,6 +29,7 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.Parameter;
@@ -53,6 +54,7 @@ import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.promotion.ConditionalExprHandler;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.ResolvedVoidType;
@@ -546,20 +548,40 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                             .getSuperClass()
                             .orElseThrow(() -> new RuntimeException("super class unexpectedly empty"));
                 }
-                throw new UnsupportedOperationException(node.getClass().getCanonicalName());
+                return getImplicitSuperClass(resolvedTypeName, node);
             }
             throw new UnsolvedSymbolException(className);
         }
 
-        ResolvedTypeDeclaration typeOfNode =
-                facade.getTypeDeclaration(facade.findContainingTypeDeclOrObjectCreationExpr(node));
+        Node enclosingNode = facade.findContainingTypeDeclOrObjectCreationExpr(node);
+        ResolvedTypeDeclaration typeOfNode = facade.getTypeDeclaration(enclosingNode);
         if (typeOfNode instanceof ResolvedClassDeclaration) {
             // TODO: Maybe include a presence check? e.g. in the case of `java.lang.Object` there will be no superclass.
             return ((ResolvedClassDeclaration) typeOfNode)
                     .getSuperClass()
                     .orElseThrow(() -> new RuntimeException("super class unexpectedly empty"));
         }
-        throw new UnsupportedOperationException(node.getClass().getCanonicalName());
+        // JLS 8.9.1: The body of an enum constant is an anonymous class whose direct super class is the enum
+        if (enclosingNode instanceof EnumDeclaration
+                && ((EnumDeclaration) enclosingNode).getEntries().stream().anyMatch(node::isDescendantOf)) {
+            return new ReferenceTypeImpl(typeOfNode.asReferenceType());
+        }
+        return getImplicitSuperClass(typeOfNode, node);
+    }
+
+    /**
+     * Returns the direct super class of a type that cannot declare one with {@code extends}, but still has one
+     * (JLS 8.1.4), e.g. {@code java.lang.Enum} for an enum.
+     */
+    private ResolvedReferenceType getImplicitSuperClass(ResolvedTypeDeclaration type, SuperExpr node) {
+        // The direct ancestors are the direct super class and the direct super interfaces
+        return type.asReferenceType().getAncestors(true).stream()
+                .filter(ancestor -> ancestor.getTypeDeclaration()
+                        .map(ResolvedTypeDeclaration::isClass)
+                        .orElse(false))
+                .findFirst()
+                .orElseThrow(
+                        () -> new UnsupportedOperationException(node.getClass().getCanonicalName()));
     }
 
     @Override

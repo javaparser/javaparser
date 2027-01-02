@@ -50,6 +50,8 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeS
 import com.github.javaparser.utils.Log;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
 
 class MethodsResolutionTest extends AbstractResolutionTest {
 
@@ -953,6 +955,75 @@ class MethodsResolutionTest extends AbstractResolutionTest {
 
         assertDoesNotThrow(callExpr::calculateResolvedType);
         assertEquals("java.lang.String", callExpr.calculateResolvedType().describe());
+    }
+
+    private static String resolveSuperCall(String code) {
+        ParserConfiguration configuration = new ParserConfiguration()
+                .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_16)
+                .setSymbolResolver(new JavaSymbolSolver(new ReflectionTypeSolver()));
+        MethodCallExpr call = new JavaParser(configuration)
+                .parse(code)
+                .getResult()
+                .get()
+                .findFirst(MethodCallExpr.class)
+                .get();
+        return call.resolve().getQualifiedSignature();
+    }
+
+    @Test
+    void superInEnum() {
+        assertEquals(
+                "java.lang.Enum.toString()",
+                resolveSuperCall("enum Card { ACE; public String toString() { return super.toString(); } }"));
+        assertEquals(
+                "java.lang.Enum.ordinal()",
+                resolveSuperCall("enum Card implements Runnable { ACE; public void run() { Card.super.ordinal(); } }"));
+    }
+
+    @Test
+    void superInBodyOfEnumConstant() {
+        assertEquals(
+                "Card.value()",
+                resolveSuperCall(
+                        "enum Card { ACE { int value() { return super.value(); } }; int value() { return 1; } }"));
+        // The enum Suit is declared in the body of a constant, but it is not the body of a constant itself
+        assertEquals(
+                "java.lang.Enum.ordinal()",
+                resolveSuperCall(
+                        "enum Card { ACE { enum Suit { HEARTS; int value() { return super.ordinal(); } } } }"));
+    }
+
+    @Test
+    @EnabledForJreRange(min = JRE.JAVA_14)
+    void superInRecord() {
+        assertEquals(
+                "java.lang.Record.toString()",
+                resolveSuperCall("record Point(int x) { public String toString() { return super.toString(); } }"));
+        assertEquals(
+                "java.lang.Record.hashCode()",
+                resolveSuperCall("record Point(int x) { public int hashCode() { return Point.super.hashCode(); } }"));
+    }
+
+    @Test
+    void superInAnonymousClass() {
+        String anonymousClass = "Object o = new %s() { public void run() { super.%s(); } };";
+        String ofClass = String.format(anonymousClass, "Thread", "run");
+        String ofInterface = String.format(anonymousClass, "Runnable", "hashCode");
+
+        assertEquals("java.lang.Thread.run()", resolveSuperCall("class Test { " + ofClass + " }"));
+        assertEquals("java.lang.Object.hashCode()", resolveSuperCall("class Test { " + ofInterface + " }"));
+        // The anonymous class is the innermost class, so the surrounding enum is irrelevant
+        assertEquals("java.lang.Thread.run()", resolveSuperCall("enum Card { ACE; " + ofClass + " }"));
+        assertEquals("java.lang.Thread.run()", resolveSuperCall("enum Card { ACE { " + ofClass + " } }"));
+        assertEquals("java.lang.Object.hashCode()", resolveSuperCall("enum Card { ACE { " + ofInterface + " } }"));
+    }
+
+    @Test
+    void superOfEnclosingEnumInAnonymousClass() {
+        assertEquals(
+                "java.lang.Enum.ordinal()",
+                resolveSuperCall(
+                        "enum Card { ACE; Object o = new Thread() { public void run() { Card.super.ordinal(); } }; }"));
     }
 
     private static ResolvedMethodDeclaration resolveCallWithTypeVariableReceiver(String code, String methodName) {
