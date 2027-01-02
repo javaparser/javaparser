@@ -22,22 +22,44 @@
 package com.github.javaparser.symbolsolver.javaparsermodel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.javaparser.JavaParserAdapter;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.resolution.Solver;
+import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.resolution.AbstractResolutionTest;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import java.lang.ref.WeakReference;
 import org.junit.jupiter.api.Test;
 
 class JavaParserFacadeTest extends AbstractResolutionTest {
 
     private final Solver symbolSolver = new SymbolSolver(new ReflectionTypeSolver());
+
+    @Test
+    void unusedTypeSolverShouldNotBeRetainedByFacadeRegistry() throws InterruptedException {
+        JavaParserFacade.clearInstances();
+        WeakReference<TypeSolver> typeSolverRef = getFacadeForFreshTypeSolver();
+        for (int i = 0; i < 50 && typeSolverRef.get() != null; i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        assertNull(typeSolverRef.get());
+    }
+
+    private WeakReference<TypeSolver> getFacadeForFreshTypeSolver() {
+        TypeSolver typeSolver = new ReflectionTypeSolver(false);
+        WeakReference<TypeSolver> typeSolverRef = new WeakReference<>(typeSolver);
+        assertNotNull(JavaParserFacade.get(typeSolver));
+        return typeSolverRef;
+    }
 
     @Test
     void classToResolvedType_givenPrimitiveShouldBeAReflectionPrimitiveDeclaration() {
