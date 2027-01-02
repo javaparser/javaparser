@@ -77,6 +77,25 @@ class CharLiteralExprTest {
         assertEquals("\\'", c.getValue());
     }
 
+    /**
+     * Regression test for <a href="https://github.com/javaparser/javaparser/issues/5194">issue #5194</a>.
+     * <p>
+     * JLS 3.3 translates Unicode escapes before escape sequences are looked at, so a backslash written as
+     * <code>&#92;u005c</code> starts an escape sequence just like a plain backslash does.
+     */
+    @Test
+    void unicodeEscapedBackslashStartsAnEscapeSequence() {
+        assertEquals(
+                '\n', parser.parseExpression("'\\u005cn'").asCharLiteralExpr().asChar());
+        assertEquals(
+                ' ', parser.parseExpression("'\\u005cs'").asCharLiteralExpr().asChar());
+        assertEquals(
+                '\\',
+                parser.parseExpression("'\\u005c\\u005c'").asCharLiteralExpr().asChar());
+        assertEquals(
+                '\'', parser.parseExpression("'\\u005c''").asCharLiteralExpr().asChar());
+    }
+
     @Test
     void spaceEscapeIsTranslated() {
         // JLS 3.10.7: \s is an escape sequence for a space in character literals too
